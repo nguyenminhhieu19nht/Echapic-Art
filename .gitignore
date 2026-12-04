@@ -47,3 +47,14 @@ desktop.ini
 # Local secrets and environment overrides
 .env
 .env.*
+
+# Local-only development notes and one-off scripts. They are useful on the
+# author's machine but are not part of the public product.
+/UPGRADE-PLAN.md
+/build-tested-workflow.py
+/configure_workflow.py
+/finalize-report.py
+/test-edit.py
+/workflows/Qwen Image 2.1 - Simple Image Editor - Tested.json
+/workflows/test-api.json
+/remote-access/test-private-link.py
