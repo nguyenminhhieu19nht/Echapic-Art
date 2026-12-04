@@ -1,0 +1,516 @@
+/* Editor regression test without Playwright: drives Edge over the CDP protocol.
+   Run: node test-editor.cjs
+   It mocks /prompt, /history, /queue and /mobile/vlm-trace, so no GPU work happens.
+   Uploads and /view use the real ComfyUI server. Sync repo -> runtime first. */
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { spawn } = require("node:child_process");
+
+const ROOT = __dirname;
+const EDGE = process.env.EDGE_PATH || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+const BASE = process.env.BASE_URL || "http://127.0.0.1:8188";
+const FIXTURE = path.resolve(ROOT, "test-fixtures/ui-fixture.png");
+const PORT = Number(process.env.CDP_PORT || 9335);
+const SHOT_DIR = process.env.SCREENSHOT_DIR || path.resolve(ROOT, "test-output");
+fs.mkdirSync(SHOT_DIR, { recursive: true });
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+let ws;
+let id = 0;
+const waiting = new Map();
+const events = [];
+
+function send(method, params = {}) {
+    const message = { id: ++id, method, params };
+    ws.send(JSON.stringify(message));
+    return new Promise((resolve, reject) => waiting.set(message.id, { resolve, reject }));
+}
+
+async function evaluate(expression) {
+    const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    return result.result?.value;
+}
+
+function assert(value, message) {
+    if (!value) throw new Error(message);
+}
+
+async function uploadFixture() {
+    const bytes = fs.readFileSync(FIXTURE);
+    const form = new FormData();
+    form.append("image", new Blob([bytes], { type: "image/png" }), "ui-fixture.png");
+    form.append("type", "input");
+    const response = await fetch(`${BASE}/upload/image`, { method: "POST", body: form });
+    if (!response.ok) throw new Error(`upload failed: ${response.status}`);
+    const data = await response.json();
+    return data.subfolder ? `${data.subfolder}/${data.name}` : data.name;
+}
+
+const TRACE_ROLES = JSON.stringify([
+    { role: "analyst", status: "done", ms: 2100, input: "User edit request:\nCombine the originals", output: "{}",
+        reasoning: "The sofa is the clearest target.",
+        parsed: { style: "realistic", scene: "A living room with an orange sofa.", target: "The orange sofa, centre-left.",
+            attributes: ["orange fabric", "three cushions"], preserve: ["window", "floor"], ambiguities: [], risk: "Changing the walls as well." } },
+    { role: "planner", status: "done", ms: 2600, input: "User edit request:\nCombine the originals\n\nAnalyst notes: {...}", output: "{}",
+        reasoning: "Keep the change on the sofa fabric.",
+        parsed: { style: "realistic", intent: "Recolor the sofa without touching the room.", visual_prompt: "Internal description",
+            editing_plan: "Draft plan: recolor the sofa to teal.", preserve: ["window"], avoid: ["logos"] } },
+    { role: "critic", status: "done", ms: 3100, input: "Draft plan: recolor the sofa to teal.", output: "{}",
+        reasoning: "The draft missed the floor, which shares the sofa colour.",
+        parsed: { style: "realistic", intent: "Recolor the sofa without touching the room.", visual_prompt: "Internal description",
+            editing_plan: "Final plan: recolor only the sofa fabric to teal.", preserve: ["window", "floor"], avoid: ["logos", "text"] } },
+]);
+
+function mockSource(fixture) {
+    return [
+        "(() => {",
+        `  const roles = ${TRACE_ROLES};`,
+        "  const trace = {",
+        '    available: true, status: "done", model: "qwen2.5vl:3b", thinking: true, duration_ms: 8200,',
+        '    style: "realistic", lineart: false, translated: true, preset: "balanced",',
+        '    source_prompt: "Combine the originals", prompt_used: "Combine the originals",',
+        '    request: "Combine the originals",',
+        '    final_prompt: "Edit <image1>: Combine the originals\\n\\nApply: Final plan: recolor only the sofa fabric to teal.\\n\\nPreserve exactly: window; floor.",',
+        "    roles",
+        "  };",
+        `  const fixture = ${JSON.stringify(fixture)};`,
+        "  window.__trace = trace;",
+        "  window.__submissions = [];",
+        "  const held = JSON.parse(sessionStorage.getItem('__lcimHeld') || '{}');",
+        "  const saveHeld = () => sessionStorage.setItem('__lcimHeld', JSON.stringify(held));",
+        "  window.__held = held;",
+        "  window.__setHeld = (key, state) => { held[key] = state; saveHeld(); };",
+        "  window.__releaseAll = () => { Object.keys(held).forEach(key => { if (held[key] === 'hold') held[key] = 'done'; }); saveHeld(); };",
+        "  window.__holdNew = false;",
+        "  window.__lostNext = false;",
+        "  window.__lastPromptId = '';",
+        "  window.__workflowRequests = 0;",
+        "  const original = window.fetch.bind(window);",
+        '  const json = value => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });',
+        "  window.fetch = async (input, init) => {",
+        '    const url = typeof input === "string" ? input : input.url;',
+        '    if (url.includes("/mobile/config")) return json({ vlm_enabled: true, vlm_thinking: true, translate: true, presets: ["balanced","anatomy","lighting","strict","clean"], base_model: true, controlnet: [], lineart: true, vlm_timeout: 45, forecast: true, mask: true });',
+        '    if (url.includes("/mobile/vlm-forecast")) {',
+        '      window.__forecastRequests = (window.__forecastRequests || 0) + 1;',
+        '      if (window.__holdForecast) await new Promise(resolve => init.signal.addEventListener("abort", resolve, { once: true }));',
+        '      return json({ available: true, prediction: "The sofa fabric turns teal while the room stays unchanged.", changes: ["Sofa turns teal"], risks: ["A little colour may spill onto the floor"], confidence: 0.78, duration_ms: 900 }); }',
+        '    if (url.includes("/mobile/workflow.json")) { window.__workflowRequests++; return original(input, init); }',
+        '    if (url.includes("/mobile/vlm-analyze")) return json({ available: true, analysis_id: "analysis-1", plan: roles[2].parsed, trace, final_prompt: trace.final_prompt, denoise: 0.72, prompt_used: trace.prompt_used, translated: true, source_prompt: trace.source_prompt });',
+        '    if (url.includes("/mobile/vlm-autotune")) return json({ available: true, denoise: 0.6, resolution: 768, speed: "balanced", structure: true, subject: true, preset: "balanced", rationale: "Small recolour.", confidence: 0.7, duration_ms: 500 });',
+        '    if (url.includes("/mobile/vlm-review")) return json({ available: true, verdict: "pass", score: 96, summary: "No obvious new defects.", roles: [], model: "qwen2.5vl:3b", duration_ms: 500 });',
+        '    if (url.includes("/mobile/report")) return json({ report: { id: "report-1" } });',
+        '    if (url.includes("/mobile/vlm-trace")) return json(Object.assign({}, trace, { prompt_id: new URL(url, location.href).searchParams.get("prompt_id") || "x" }));',
+        '    if (url.includes("/upload/image")) return original(input, init);',
+        '    if (url.includes("/prompt")) { const body = JSON.parse(init.body); window.__submissions.push(body); window.__lastPromptId = body.prompt_id;',
+        '      const lost = window.__lostNext; window.__lostNext = false;',
+        '      const state = lost ? "lost" : window.__holdNew ? "hold" : "done"; held[body.prompt_id] = state; saveHeld();',
+        '      return json({ prompt_id: body.prompt_id }); }',
+        '    if (url.includes("/history/")) { const promptId = decodeURIComponent(url.split("/history/")[1].split("?")[0]);',
+        '      if (held[promptId] === "hold" || held[promptId] === "lost") return json({});',
+        '      return json({ [promptId]: { status: { status_str: "success" }, outputs: { "13": { images: [{ filename: fixture, type: "input" }] } } } }); }',
+        '    if (url.includes("/queue")) { const running = Object.entries(held).filter(([, state]) => state === "hold").map(([key]) => [0, key]); return json({ queue_running: running, queue_pending: [] }); }',
+        "    return original(input, init);",
+        "  };",
+        "})();",
+    ].join("\n");
+}
+
+async function connect() {
+    const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+    const page = list.find(target => target.type === "page");
+    if (!page) throw new Error("no page target");
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    ws.onmessage = event => {
+        const message = JSON.parse(event.data);
+        if (message.id && waiting.has(message.id)) {
+            const entry = waiting.get(message.id);
+            waiting.delete(message.id);
+            if (message.error) entry.reject(new Error(`${message.error.message} ${message.error.data || ""}`));
+            else entry.resolve(message.result);
+            return;
+        }
+        if (message.method) events.push(message);
+    };
+}
+
+async function click(selector) {
+    await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (!node) throw new Error(${JSON.stringify(`missing ${selector}`)}); node.click(); })()`);
+}
+
+async function clickText(selector, needle) {
+    await evaluate(`(() => {
+        const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(item => item.textContent.trim() === ${JSON.stringify(needle)});
+        if (!node) throw new Error("missing " + ${JSON.stringify(needle)});
+        node.click();
+    })()`);
+}
+
+async function setValue(selector, value) {
+    await evaluate(`(() => {
+        const node = document.querySelector(${JSON.stringify(selector)});
+        if (!node) throw new Error(${JSON.stringify(`missing ${selector}`)});
+        node.value = ${JSON.stringify(value)};
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+        node.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+}
+
+async function setChecked(selector, checked) {
+    await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (node.checked !== ${checked}) node.click(); })()`);
+}
+
+async function setFiles(selector, files) {
+    const list = Array.isArray(files) ? files : [files];
+    const { root } = await send("DOM.getDocument", { depth: -1 });
+    const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector });
+    if (!nodeId) throw new Error(`no file input ${selector}`);
+    await send("DOM.setFileInputFiles", { nodeId, files: list });
+}
+
+async function waitFor(expression, timeout = 10000, label = expression) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        if (await evaluate(expression)) return;
+        await sleep(120);
+    }
+    throw new Error(`timeout: ${label}`);
+}
+
+async function text(selector) {
+    return evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent || ""`);
+}
+
+async function count(selector) {
+    return evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+}
+
+async function main() {
+    const fixture = await uploadFixture();
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "lcim-editor-"));
+    const copy = (name) => {
+        const target = path.join(temp, name);
+        fs.copyFileSync(FIXTURE, target);
+        return target;
+    };
+    const twoFiles = ["main-0.png", "main-1.png"].map(copy);
+    const manyFiles = Array.from({ length: 18 }, (_, index) => copy(`many-${index}.png`));
+    const fourFiles = Array.from({ length: 4 }, (_, index) => copy(`seq-${index}.png`));
+
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "lcim-cdp-"));
+    const edge = spawn(EDGE, [
+        "--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`,
+        "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-features=Translate", "--disable-extensions",
+        "about:blank",
+    ], { stdio: "ignore" });
+    try {
+        for (let attempt = 0; attempt < 60; attempt++) {
+            try { await connect(); break; } catch { await sleep(300); }
+        }
+        if (!ws) throw new Error("could not connect to Edge");
+        await send("Page.enable");
+        // A headless target may become hidden after switching to mobile emulation.
+        await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+        await send("Runtime.enable");
+        await send("DOM.enable");
+        await send("Log.enable");
+        await send("Page.addScriptToEvaluateOnNewDocument", { source: mockSource(fixture) });
+
+        const failed = [];
+        for (const viewport of [{ width: 1280, height: 800 }, { width: 393, height: 852 }, { width: 320, height: 700 }]) {
+            events.length = 0;
+            await send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 2, mobile: viewport.width < 800 });
+            await evaluate("window.__oldEditorDocument = true");
+            await send("Page.navigate", { url: `${BASE}/mobile` });
+            await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')");
+            await evaluate("sessionStorage.clear(); localStorage.clear(); window.__oldEditorDocument = true");
+            await send("Page.reload");
+            await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')");
+
+            // Settings: language + theme, persisted across reload.
+            await click("#settings-open");
+            await waitFor("document.querySelector('#settings-dialog').open");
+            await click('[data-language="en"]');
+            await click('[data-theme="dark"]');
+            assert((await evaluate("document.documentElement.lang")) === "en", "language did not switch");
+            assert((await evaluate("document.documentElement.dataset.theme")) === "dark", "theme did not switch");
+            await click("#settings-done");
+            await waitFor("!document.querySelector('#settings-dialog').open");
+            if (process.env.SCREENSHOT_DIR || viewport.width !== 1280) {
+                const shot = await send("Page.captureScreenshot", { format: "png" });
+                fs.writeFileSync(path.join(SHOT_DIR, `editor-dark-${viewport.width}.png`), Buffer.from(shot.data, "base64"));
+            }
+            await send("Page.reload");
+            await waitFor("document.readyState === 'complete' && document.querySelector('#editor')");
+            assert((await evaluate("document.documentElement.lang")) === "en", "language not persisted");
+            assert((await evaluate("document.documentElement.dataset.theme")) === "dark", "theme not persisted");
+            await click("#settings-open");
+            await click('[data-language="vi"]');
+            await click('[data-theme="light"]');
+            await click("#settings-done");
+
+            assert((await evaluate("document.querySelector('#resolution-number').value")) === "768", "default resolution changed");
+            assert((await evaluate("document.querySelector('[data-mode=\"sequence\"]').getAttribute('aria-pressed')")) === "true", "sequence not default");
+            await click("#advanced-options summary");
+            assert((await evaluate("document.querySelector('#resolution-settings').hidden")) === true, "resolution panel should start hidden");
+            await click("#resolution-toggle");
+            assert((await evaluate("document.querySelector('#resolution-settings').hidden")) === false, "resolution toggle failed");
+
+            await click('[data-mode="combine"]');
+            await setFiles("#source-file", twoFiles);
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 2");
+            await waitFor("document.querySelector('#mask-image').complete");
+            await setValue("#prompt", "Combine the originals");
+            try {
+                await waitFor("document.querySelector('#forecast-card').dataset.state === 'done'", 10000, "forecast card");
+            } catch (error) {
+                const diagnostic = await evaluate(`({ visibility: document.visibilityState,
+                    state: document.querySelector('#forecast-card').dataset.state,
+                    hidden: document.querySelector('#forecast-card').hidden,
+                    summary: document.querySelector('#forecast-summary').textContent })`);
+                throw new Error(`${error.message}: ${JSON.stringify(diagnostic)}`);
+            }
+            assert(/teal/.test(await text("#forecast-summary")), "forecast summary missing");
+            if (viewport.width === 1280) {
+                await evaluate("window.__holdForecast = true");
+                await click("#forecast-refresh");
+                await waitFor("window.__forecastRequests === 2", 10000, "forecast request to cancel");
+                await click("#settings-open");
+                await setChecked("#set-forecast", false);
+                await waitFor("document.querySelector('#forecast-card').hidden");
+                await evaluate("window.__holdForecast = false");
+                await setChecked("#set-forecast", true);
+                await click("#settings-done");
+                await waitFor("window.__forecastRequests === 3 && document.querySelector('#forecast-card').dataset.state === 'done'", 10000, "forecast resumes with same input");
+                await setValue("#prompt", "Combine the originals with a brighter room");
+                assert((await evaluate("document.querySelector('#forecast-card').dataset.state")) === "stale", "forecast did not invalidate");
+                assert(!/teal/.test(await text("#forecast-summary")), "stale forecast still visible");
+                await setValue("#prompt", "Combine the originals");
+            }
+            await setValue("#negative-prompt", "blur");
+            await setValue("#resolution-slider", "832");
+            assert((await evaluate("document.querySelector('#resolution-number').value")) === "832", "slider did not update number");
+            await setValue("#resolution-number", "704");
+            assert((await evaluate("document.querySelector('#resolution-slider').value")) === "704", "number did not update slider");
+
+            // Mask / protect / outpaint controls.
+            const painted = await evaluate(`(async () => {
+                const canvas = document.querySelector('#mask-canvas');
+                const rect = canvas.getBoundingClientRect();
+                const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+                const make = (type, x, y) => new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y, button: 0 });
+                canvas.dispatchEvent(make('pointerdown', rect.left + rect.width * .3, rect.top + rect.height * .3));
+                await wait(120);
+                canvas.dispatchEvent(make('pointermove', rect.left + rect.width * .6, rect.top + rect.height * .6));
+                await wait(120);
+                canvas.dispatchEvent(make('pointerup', rect.left + rect.width * .6, rect.top + rect.height * .6));
+                await wait(120);
+                return document.querySelector('#mask-summary').textContent;
+            })()`);
+            assert(painted.length > 0, "mask summary is empty");
+            await setChecked("#mask-protect", true);
+            assert(/Bảo vệ/.test(await text("#mask-summary")), "protect mode not shown");
+            await setChecked("#outpaint-enable", true);
+            assert(/Mở rộng/.test(await text("#mask-summary")), "outpaint summary missing");
+            assert((await evaluate("document.querySelector('#outpaint-hint').hidden")) === false, "outpaint hint hidden");
+            await setValue("#outpaint-ratio", "16:9");
+            await setChecked("#outpaint-enable", false);
+            await setChecked("#mask-protect", false);
+            await click("#mask-clear");
+            assert((await text("#mask-summary")).trim() === "", "mask did not clear");
+
+            await click("#add-group");
+            await waitFor("document.querySelectorAll('#extra-groups .extra-group').length === 1");
+            await setFiles(".group-file input", [copy("reference.png")]);
+            await waitFor("document.querySelectorAll('#extra-groups .image-item').length === 1");
+            await click(".group-prompts summary");
+            await evaluate(`(() => {
+                const areas = document.querySelectorAll('.group-prompts textarea');
+                areas[0].value = 'Use the reference colors';
+                areas[0].dispatchEvent(new Event('input', { bubbles: true }));
+                areas[1].value = 'No logos';
+                areas[1].dispatchEvent(new Event('input', { bubbles: true }));
+            })()`);
+
+            // Rename the first tab, then add a second tab and switch back.
+            await evaluate("document.querySelector('.tab-select').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+            await waitFor("document.querySelector('#rename-dialog').open");
+            await setValue("#rename-input", "Ghep anh");
+            await evaluate("document.querySelector('#rename-dialog form').requestSubmit(document.querySelector('#rename-save'))");
+            await waitFor("document.querySelector('.tab-select .tab-label').textContent === 'Ghep anh'");
+
+            await click("#add-tab");
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 0");
+            await clickText(".tab-select", "Ghep anh");
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 2");
+            assert((await evaluate("document.querySelector('.group-prompts textarea:last-of-type')?.value || [...document.querySelectorAll('.group-prompts textarea')].at(-1).value")) === "No logos", "group prompt lost after tab switch");
+
+            // Run combine with an uploaded reference group.
+            const beforeCount = await evaluate("window.__submissions.length");
+            await click("#run");
+            await waitFor("!document.querySelector('#result-view').hidden", 15000, "combine result");
+            const graph = await evaluate(`window.__submissions[window.__submissions.length - 1].prompt`);
+            const combined = await evaluate(`(() => {
+                const item = window.__submissions[window.__submissions.length - 1];
+                return { graph: item.prompt, extra: item.extra_data };
+            })()`);
+            assert(combined.graph["5"].inputs["images.image_2"][0] === "15", "second image not on node 15");
+            assert(combined.graph["5"].inputs["images.image_3"][0] === "16", "group image not on node 16");
+            assert(combined.graph["5"].inputs.resolution === (combined.graph["21"] ? 0 : 704), `resolution not applied: ${combined.graph["5"].inputs.resolution}; prepared=${Boolean(combined.graph["21"])}; tab=${JSON.stringify(await evaluate("(() => { const d = JSON.parse(sessionStorage.getItem('qwen-editor-workspaces-v2')); const t = d.tabs.find(x => x.id === d.selectedId); return { resolution: t.resolution, outpaint: t.outpaint, maskCount: t.maskCount, denoise: t.denoise }; })()"))}`);
+            assert(!combined.graph["21"] || combined.graph["11"].class_type === "KSampler", "prepared image did not use KSampler");
+            assert(/Use the reference colors/.test(combined.graph["5"].inputs.prompt), "group positive prompt missing");
+            assert(/No logos/.test(combined.graph["5"].inputs.prompt), "group negative prompt missing");
+            assert(combined.graph["5"].inputs.negative_prompt === "", "top negative prompt should stay empty");
+            assert((await evaluate("window.__submissions.length")) === beforeCount + 1, "combine submitted twice");
+
+            // VLM reasoning dialog.
+            await click("#vlm-open");
+            await waitFor("document.querySelector('#vlm-dialog').open");
+            await waitFor("document.querySelectorAll('#vlm-roles .vlm-role').length === 3", 8000, "vlm roles");
+            assert((await text("#vlm-status")) === "3 vai · xong", `vlm status: ${await text("#vlm-status")}`);
+            assert(/Edit <image1>/.test(await text("#vlm-final-text")), "final prompt missing");
+            const dialogOverflow = await evaluate("document.documentElement.scrollWidth - innerWidth");
+            assert(dialogOverflow <= 1, `dialog overflow at ${viewport.width}: ${dialogOverflow}`);
+            await click("#vlm-close");
+
+            // Reload restores the workspace and the result.
+            await send("Page.reload");
+            await waitFor("document.readyState === 'complete' && document.querySelector('#editor')");
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 2", 8000, "restored images");
+            await waitFor("!document.querySelector('#result-view').hidden", 8000, "restored result");
+
+            if (viewport.width === 1280) {
+                // Many images collapse into contact sheets.
+                await click("#add-tab");
+                await click('[data-mode="combine"]');
+                await setFiles("#source-file", manyFiles);
+                await waitFor("document.querySelectorAll('#image-list .image-item').length === 18", 15000, "18 images");
+                assert((await evaluate("document.querySelector('#capacity-hint').hidden")) === false, "capacity hint missing for 18 images");
+                await setValue("#prompt", "Combine all images");
+                assert((await evaluate("document.querySelector('#resolution-number').value")) === "768", "new tab resolution drifted");
+                await evaluate("window.__holdNew = true");
+                await click("#run");
+                await waitFor("window.__submissions.length === 1", 15000, "18-image submission");
+                const heldLarge = await evaluate("window.__submissions[0].prompt_id");
+                const many = await evaluate("window.__submissions[0].prompt");
+                await clickText(".tab-select", "Ghep anh");
+                assert((await evaluate("!document.querySelector('#result-view').hidden")) === true, "first result lost");
+                await evaluate(`(() => { const tabs = [...document.querySelectorAll('.tab-select')]; tabs.at(-1).click(); })()`);
+                await waitFor("document.querySelector('.tab-item.selected .tab-close').disabled === true");
+                await waitFor("/Đang xử lý trên laptop/.test(document.querySelector('#status').textContent)", 10000, "processing status");
+                const sameClient = await evaluate("sessionStorage.getItem('qwen-editor-client-v2')");
+                await send("Page.reload");
+                await waitFor("document.readyState === 'complete' && document.querySelector('#editor')");
+                assert((await evaluate("sessionStorage.getItem('qwen-editor-client-v2')")) === sameClient, "client id changed after reload");
+                assert((await evaluate("document.querySelector('#run').disabled")) === true, "run should stay disabled while recovering");
+                await evaluate(`window.__setHeld(${JSON.stringify(heldLarge)}, "done")`);
+                await waitFor("/Đã xong · ảnh đã lưu trên laptop/.test(document.querySelector('#status').textContent)", 20000, "recovered result");
+                const slots = Object.keys(many["5"].inputs).filter(key => key.startsWith("images.image_")).length;
+                assert(slots === 1 + Math.ceil(17 / Math.ceil(17 / 15)), `contact-sheet slots wrong: ${slots}`);
+                assert(/contact sheet/.test(many["5"].inputs.prompt), "contact sheet prompt missing");
+                await waitFor("document.querySelectorAll('#image-list .image-item').length === 18", 8000, "18 images restored");
+
+                // Lost job surfaces an error and re-enables the run button.
+                await click("#add-tab");
+                await click('[data-mode="combine"]');
+                await setFiles("#source-file", twoFiles[0]);
+                await waitFor("document.querySelectorAll('#image-list .image-item').length === 1");
+                await setValue("#prompt", "Lost job test");
+                await evaluate("window.__lostNext = true");
+                await click("#run");
+                await waitFor("/Lượt chạy không còn trên server/.test(document.querySelector('#status').textContent)", 20000, "lost job message");
+                assert((await evaluate("document.querySelector('#run').disabled")) === false, "run not re-enabled after loss");
+                await evaluate("window.__lostNext = false");
+
+                // Separate edits run in order and survive a reload mid-batch.
+                await click("#add-tab");
+                await setFiles("#source-file", fourFiles);
+                await waitFor("document.querySelectorAll('#image-list .image-item').length === 4");
+                await setValue("#prompt", "Apply the same edit independently");
+                await evaluate("window.__holdNew = true");
+                const sequenceBase = await evaluate("window.__submissions.length");
+                await click("#run");
+                try {
+                    await waitFor(`window.__submissions.length === ${sequenceBase + 3}`, 20000, "three sequence jobs");
+                } catch (error) {
+                    const state = await evaluate(`(() => {
+                        const data = JSON.parse(sessionStorage.getItem('qwen-editor-workspaces-v2'));
+                        const tab = data.tabs.find(item => item.id === data.selectedId);
+                        return { submissions: window.__submissions.length, status: document.querySelector('#status').textContent,
+                            busy: tab.busy, mode: tab.mode, images: tab.images.length, nextRound: tab.nextRound,
+                            total: tab.totalRounds, jobs: tab.sequenceJobs?.length, prompt: tab.prompt, runDisabled: document.querySelector('#run').disabled,
+                            held: window.__held };
+                    })()`);
+                    throw new Error(`${error.message}\n${JSON.stringify(state)}`);
+                }
+                const firstJob = await evaluate(`window.__submissions[${sequenceBase}].prompt_id`);
+                const firstGraphs = await evaluate(`window.__submissions.slice(${sequenceBase}, ${sequenceBase + 3}).map(item => item.prompt)`);
+                assert((await evaluate("document.querySelector('#prompt').disabled")) === true, "prompt should lock while running");
+                assert((await evaluate("document.querySelector('#resolution-number').disabled")) === true, "resolution should lock while running");
+                await send("Page.reload");
+                await waitFor("document.readyState === 'complete' && document.querySelector('#editor')");
+                assert((await evaluate("document.querySelector('#run').disabled")) === true, "run should stay disabled after reload");
+                await evaluate(`window.__setHeld(${JSON.stringify(firstJob)}, "done")`);
+                await waitFor("document.querySelectorAll('#result-list .result-item').length === 1", 15000, "first sequence result");
+                await waitFor("window.__submissions.length === 1", 15000, "fourth sequence job");
+                const lastGraph = await evaluate("window.__submissions[0].prompt");
+                await evaluate("window.__releaseAll()");
+                await waitFor("/Hoàn tất 4 lượt theo thứ tự/.test(document.querySelector('#status').textContent)", 25000, "sequence complete");
+                const sequenceGraphs = [...firstGraphs, lastGraph];
+                for (const item of sequenceGraphs) {
+                    assert(Object.keys(item["5"].inputs).filter(key => key.startsWith("images.image_")).length === 1, "sequence image slots wrong");
+                    assert(/Apply the same edit independently/.test(item["5"].inputs.prompt), "sequence prompt missing");
+                    assert(item["5"].inputs.negative_prompt === "", "sequence negative prompt should stay empty");
+                }
+                const seeds = sequenceGraphs.map(item => item["8"].inputs.noise_seed);
+                assert(new Set(seeds).size === 1, "sequence seeds differ");
+                assert((await count("#result-list .result-item")) === 4, "sequence results missing");
+
+                // Result selection + language switch localizes stored status.
+                await evaluate("document.querySelector('#result-list .result-item').click()");
+                const href = await evaluate("document.querySelector('#download').getAttribute('href')");
+                assert(decodeURIComponent(href).includes(fixture), `download href: ${href}`);
+                await click("#settings-open");
+                await click('[data-language="en"]');
+                await click("#settings-done");
+                assert((await text("#status")) === "Completed 4 separate edits", `localized status: ${await text("#status")}`);
+                assert((await text("#result-list .result-item")) === "Image 1", "localized result label");
+                await click("#settings-open");
+                await click('[data-language="vi"]');
+                await click("#settings-done");
+
+                // A missing job inside a sequence shows a per-image error.
+                await click("#add-tab");
+                await setFiles("#source-file", fourFiles[0]);
+                await waitFor("document.querySelectorAll('#image-list .image-item').length === 1");
+                await setValue("#prompt", "Missing sequence job");
+                await evaluate("window.__lostNext = true");
+                await click("#run");
+                await waitFor("document.querySelectorAll('#result-list .result-error').length === 1", 20000, "sequence error");
+                assert((await evaluate("document.querySelector('#run').disabled")) === false, "run not re-enabled after sequence error");
+            }
+
+            const overflow = await evaluate("document.documentElement.scrollWidth - innerWidth");
+            assert(overflow <= 1, `horizontal overflow at ${viewport.width}: ${overflow}`);
+            const shot = await send("Page.captureScreenshot", { format: "png" });
+            fs.writeFileSync(path.join(SHOT_DIR, `editor-${viewport.width}.png`), Buffer.from(shot.data, "base64"));
+
+            const errors = events.filter(event => event.method === "Runtime.exceptionThrown")
+                .map(event => event.params.exceptionDetails.exception?.description || event.params.exceptionDetails.text);
+            failed.push(...errors.map(error => `${viewport.width}px: ${error}`));
+            console.log(`PASS ${viewport.width}px`);
+        }
+        assert(failed.length === 0, `page errors: ${failed.join(" | ")}`);
+        console.log("PASS editor test");
+    } finally {
+        try { ws?.close(); } catch { }
+        edge.kill();
+        await sleep(300);
+        try { fs.rmSync(userData, { recursive: true, force: true }); } catch { }
+        try { fs.rmSync(temp, { recursive: true, force: true }); } catch { }
+    }
+}
+
+main().catch(error => { console.error("FAIL", error); process.exitCode = 1; });

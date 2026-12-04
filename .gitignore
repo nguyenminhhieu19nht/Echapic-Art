@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# Echapic Art — public repository hygiene
+# Never commit the local ComfyUI runtime, model weights, logs or private edits.
+# ---------------------------------------------------------------------------
+
+# ComfyUI portable runtime: Python, models, input/output images (~21.8 GB).
+# Users install it with install-local.ps1; it is not part of this repository.
+/ComfyUI_windows_portable/
+
+# Downloads are large. Keep only the tiny 7-Zip helper and model metadata.
+/downloads/*
+!/downloads/7zr.exe
+!/downloads/model-metadata.json
+
+# Local logs, screenshots from test runs and personal edit history.
+/logs/
+/test-output/
+**/test-output/
+
+# Per-user data written by the editor at runtime (journal, reports).
+/custom_nodes/local_mobile_editor/data/
+**/data/run-journal.jsonl
+**/data/reports.jsonl
+
+# Remote-access runtime files. Scripts are tracked; installers and evidence
+# produced on a specific machine are not.
+/remote-access/*.msi
+/remote-access/*.log
+/remote-access/*.json
+/remote-access/https-*.txt
+/remote-access/https-*.html
+/remote-access/login-pending.txt
+/remote-access/ComfyUI-Android.url
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Local secrets and environment overrides
+.env
+.env.*
