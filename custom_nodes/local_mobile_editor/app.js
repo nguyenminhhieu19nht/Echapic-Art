@@ -257,7 +257,7 @@ function applyManifest() {
     try {
         const palette = currentPalette();
         const manifest = {
-            id: "/mobile", name: "Echapic Art - Chinh sua anh AI", short_name: "Echapic Art",
+            id: "/mobile", name: "Echapic Art - Chỉnh sửa ảnh AI", short_name: "Echapic Art",
             description: "Local AI photo editing with Qwen Image 2.1 and ComfyUI", start_url: "/mobile", scope: "/mobile",
             display: "standalone", background_color: palette.bg, theme_color: palette.bg,
             icons: [{ src: settings.avatar, sizes: "512x512", type: "image/png", purpose: "any" },

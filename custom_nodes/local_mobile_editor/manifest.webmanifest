@@ -1,6 +1,6 @@
 {
   "id": "/mobile",
-  "name": "Echapic Art - Chinh sua anh AI",
+  "name": "Echapic Art - Chỉnh sửa ảnh AI",
   "short_name": "Echapic Art",
   "description": "Local AI photo editing with Qwen Image 2.1 and ComfyUI",
   "start_url": "/mobile",
