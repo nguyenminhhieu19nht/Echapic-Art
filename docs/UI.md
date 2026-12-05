@@ -1,6 +1,6 @@
 # Tour giao diện / Interface tour
 
-Ảnh chụp từ **Echapic Art v1.0.0** trên server local. Các ảnh chỉ dùng fixture/ảnh công khai, không chứa ảnh cá nhân.
+Ảnh chụp từ **Echapic Art v1.0.2** trên server local, dùng theme **Material bản tối**. Các ảnh chỉ dùng fixture/ảnh công khai, không chứa ảnh cá nhân.
 
 ---
 

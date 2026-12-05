@@ -7,7 +7,7 @@
 
 Trình chỉnh sửa ảnh bằng AI chạy cục bộ trên Windows, xây dựng trên ComfyUI và Qwen Image 2.1.
 
-**Latest published version: v1.0.1** · [Release notes / Lịch sử phiên bản](CHANGELOG.md)
+**Latest published version: v1.0.2** · [Release notes / Lịch sử phiên bản](CHANGELOG.md)
 
 [Tiếng Việt](#tiếng-việt) · [English](#english) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [UI tour](docs/UI.md) · [Security / Bảo mật](SECURITY.md) · [Landing page / Trang giới thiệu](https://nguyenminhhieu19nht.github.io/Echapic-Art/)
 
@@ -61,13 +61,14 @@ Sau khi cài môi trường chạy và tải đủ mô hình, bạn có thể ch
 
 ### 3.2 Hai cách xử lý ảnh
 
-- **Xử lý theo lượt (Separate edits)** — mỗi ảnh gốc là một job riêng, dùng chung prompt/thiết lập. Tối đa 3 job xếp hàng cùng lúc; kết quả hiện ngay khi từng ảnh xong.
+- **Xử lý theo lượt (Separate edits)** — mỗi ảnh gốc là một job riêng, dùng chung prompt/thiết lập. Tối đa 5 job xếp hàng cùng lúc; ảnh thứ 6 trở đi chờ tới khi có chỗ trống, kết quả hiện ngay khi từng ảnh xong. Khi đã có từ 2 ảnh, nút **Tải tất cả ảnh về (ZIP)** xuất hiện dưới nút tải từng ảnh.
 - **Ghép ảnh (Combine images)** — nhiều ảnh và nhóm ảnh tham chiếu được đưa vào cùng một job. Ảnh đầu tiên quyết định tỷ lệ kết quả.
 
 ### 3.3 Vùng chỉnh sửa và mask
 
-- Cọ, tẩy, chạm vùng (flood-fill màu cục bộ), bàn tay, hoàn tác, xóa mask.
-- Cỡ cọ, bù con trỏ (vẽ lệch lên trên ngón tay), cọ bám mép, co/giãn vùng tô.
+- Cọ, tẩy, chạm vùng (flood-fill màu cục bộ), bàn tay, hoàn tác, xóa nét tô (biểu tượng thùng rác + bút, chỉ xóa nét tô chứ không xóa ảnh).
+- Cỡ cọ, bù con trỏ (vẽ lệch lên trên ngón tay), cọ bám mép, co/giãn vùng tô. Nút Co/Giãn hiện phần trăm vùng đã tô ngay bên dưới, nhấn xong có thông báo và hiệu ứng để biết đã chạy.
+- Ảnh gốc đã tải lên có ảnh thu nhỏ bên phải; chạm để mở ảnh lớn, chạm ra ngoài hoặc nút × để đóng.
 - Phóng to bằng chụm hai ngón hoặc `+ / −`, kéo ảnh bằng công cụ Bàn tay, nhấn đúp để trả về 100%.
 - **Bảo vệ vùng tô**: chỉ cho phép AI sửa bên ngoài vùng đã tô.
 - Mask được làm mềm viền trước khi gửi, giảm đường ghép cứng.
@@ -88,10 +89,10 @@ Sau khi cài môi trường chạy và tải đủ mô hình, bạn có thể ch
 ### 3.6 VLM và chất lượng
 
 - **VLM 3 vai**: analyst đọc ảnh và xác định mục tiêu/chi tiết cần giữ; planner viết kế hoạch; critic loại bỏ thay đổi quá đà và ảo giác.
-- **Xem suy luận**: đọc lại từng vai, prompt cuối gửi Qwen, độ trễ và mô hình đã dùng.
+- **Xem suy luận**: đọc lại từng vai, prompt cuối gửi Qwen, độ trễ và mô hình đã dùng. **Yêu cầu gốc** mặc định thu gọn và nằm chung vùng cuộn với suy luận, nên không còn che nội dung khi prompt dài.
 - **Dự đoán kết quả**: VLM đọc ảnh + prompt + thiết lập và mô tả kết quả khả thi, thay đổi dự kiến, rủi ro, độ tin cậy. Tự cập nhật sau 1,6 giây ngừng chỉnh.
 - **Dừng để duyệt trước khi vẽ**: xem kế hoạch, sửa prompt cuối, rồi mới chạy Qwen.
-- **Đánh giá ảnh sau khi vẽ**: 3 vai anatomy/fidelity/artifact trả verdict, điểm và lỗi cụ thể.
+- **Đánh giá ảnh sau khi vẽ**: 3 vai anatomy/fidelity/artifact trả verdict, điểm và lỗi cụ thể. Kết quả viết đúng ngôn ngữ đang chọn trong Cài đặt (Tiếng Việt/English), kể cả khi prompt gốc viết bằng ngôn ngữ khác.
 - **Báo cáo lỗi**: 15 nhóm lỗi (tay, mặt, quần áo, ánh sáng, viền ghép, chữ/logo…), lưu kèm ảnh tham chiếu và trạng thái xử lý.
 - **Nhật ký chạy**: lưu cục bộ các mốc queued → executing → completed, thời lượng, prompt cuối, kết quả và đánh giá. Có giới hạn dung lượng, không gửi lên cloud.
 
@@ -101,7 +102,7 @@ Sau khi cài môi trường chạy và tải đủ mô hình, bạn có thể ch
 - **Cân bằng** — Turbo 12 bước (mặc định).
 - **Tối đa** — base 25 bước, chậm hơn khoảng 3 lần nhưng giữ chi tiết tốt hơn; cần model base.
 - Xuất **PNG / JPG / WebP**, chỉnh chất lượng JPG/WebP.
-- So sánh **Trước / Sau**, tải ảnh về thiết bị.
+- So sánh **Trước / Sau**, tải ảnh về thiết bị. Với 2 ảnh trở lên trong một tab, **Tải tất cả ảnh về (ZIP)** gói toàn bộ kết quả vào một tệp, không cần thư viện ngoài và vẫn chạy ngoại tuyến.
 - Hiển thị **credit ước tính** và thời gian dự kiến (chỉ là ước tính nội bộ, không phải chi phí API).
 
 ### 3.8 Giao diện và trải nghiệm
@@ -162,6 +163,8 @@ Bảy nhóm cài đặt:
 ## 5. Hướng dẫn tải và cài đặt
 
 Chi tiết đầy đủ và xử lý lỗi: [`docs/SETUP.md`](docs/SETUP.md).
+
+> **Mẹo cho người mới:** nếu bạn không quen PowerShell, ComfyUI hoặc Tailscale, hãy mở thư mục repo này bằng một **AI agent** (OpenCode, Claude Code, Cursor…) và dán mục 10 của `UPGRADE-PLAN.md`. Agent có thể đọc repo, chạy script, kiểm tra log và hướng dẫn từng bước. Bạn vẫn nên tự xác nhận các lệnh xóa/tải model trước khi chạy.
 
 ### 5.1 Yêu cầu
 
@@ -387,11 +390,11 @@ Echapic Art/
 - **AI không đảm bảo giữ nguyên pixel**; luôn xem Trước/Sau và đánh giá ảnh.
 - Chưa kiểm thử đầy đủ trên mọi GPU, driver, điện thoại và trình duyệt.
 
-## 12. Phiên bản 1.0.1
+## 12. Phiên bản 1.0.2
 
-- **Phiên bản:** 1.0.1
+- **Phiên bản:** 1.0.2
 - **Ngày phát hành:** 2026-12-06
-- **Trạng thái:** bản public thứ hai; thêm thanh công cụ nhanh trên khung tô, hoàn tác/làm lại ngoài Công cụ, chế độ chỉnh sửa gọn M/D/A và tài liệu bảo mật.
+- **Trạng thái:** bản public thứ ba; thêm tải tất cả ảnh dạng ZIP, xem ảnh gốc phóng to, nâng giới hạn xếp hàng lên 5, gộp yêu cầu gốc vào khung suy luận, sửa ngôn ngữ đánh giá ảnh và phản hồi Co/Giãn vùng tô.
 - **Nền tảng đã kiểm thử:** Windows 11, Intel i5-12450H, RTX 3050 Laptop 6 GB, 16 GB RAM, ComfyUI 0.45.0, Edge.
 - **Báo lỗi thông thường:** mở issue kèm các bước và ví dụ giả lập; chỉ chia sẻ trích đoạn log đã loại bỏ thông tin riêng tư. Báo lỗ hổng theo [chính sách bảo mật](SECURITY.md).
 
@@ -443,13 +446,14 @@ After installing the runtime and models, you can edit offline on the PC. If you 
 
 ### 3.2 Two processing layouts
 
-- **Separate edits** — each source image is an independent job sharing one prompt and settings. Up to three jobs are queued at a time; each result appears as soon as it finishes.
+- **Separate edits** — each source image is an independent job sharing one prompt and settings. Up to five jobs are queued at a time; the sixth and later wait for a free slot, and each result appears as soon as it finishes. With two or more images, **Download all images (ZIP)** appears under the single-image download.
 - **Combine images** — multiple images and reference groups go into one job. The first image sets the output aspect ratio.
 
 ### 3.3 Region and mask tools
 
-- Brush, eraser, tap region (local colour flood fill), hand, undo, clear mask.
-- Brush size, cursor offset (draw above your finger), magnetic edge brush, shrink/expand mask.
+- Brush, eraser, tap region (local colour flood fill), hand, undo, clear paint (trash + pencil icon: it removes the paint, not the photo).
+- Brush size, cursor offset (draw above your finger), magnetic edge brush, shrink/expand mask. The coverage percentage sits under the buttons, and each click shows a toast plus a pulse so you can see it worked.
+- Source thumbnails open a full-screen viewer on tap; tap the backdrop or × to close.
 - Pinch zoom or `+ / −`, pan with the Hand tool, double-tap to reset.
 - **Protect painted area**: only edit outside the painted region.
 - The mask edge is softened before upload to reduce hard seams.
@@ -470,10 +474,10 @@ After installing the runtime and models, you can edit offline on the PC. If you 
 ### 3.6 VLM and quality
 
 - **Three VLM roles**: analyst maps the target and what must be preserved; planner writes the edit plan; critic removes overreach and hallucinations.
-- **View reasoning**: read each role, the final prompt sent to Qwen, latency and model.
+- **View reasoning**: read each role, the final prompt sent to Qwen, latency and model. **Original request** starts collapsed and scrolls together with the reasoning, so a long prompt no longer hides the analysis.
 - **Result forecast**: a lightweight VLM reads the image, prompt and settings and describes the likely result, expected changes, risks and confidence. Updates 1.6 s after you stop editing.
 - **Stop to approve before drawing**: review the plan, edit the final prompt, then run Qwen.
-- **Post-render review**: anatomy/fidelity/artifact roles return a verdict, score and specific findings.
+- **Post-render review**: anatomy/fidelity/artifact roles return a verdict, score and specific findings, written in the language selected in Settings (Vietnamese/English) even when the prompt is in another language.
 - **Issue reports**: 15 categories (hands, face, clothing, lighting, seams, text/logo…), stored with image references and a triage status.
 - **Run journal**: local queued → executing → completed timeline, duration, final prompt, results and review. Bounded, never uploaded.
 
@@ -483,7 +487,7 @@ After installing the runtime and models, you can edit offline on the PC. If you 
 - **Balanced** — Turbo 12 steps (default).
 - **Maximum** — base model 25 steps, about 3× slower but keeps more detail; requires the base model.
 - Export **PNG / JPG / WebP** with quality control.
-- **Before / After** comparison and download.
+- **Before / After** comparison and download. With two or more images in a tab, **Download all images (ZIP)** packs every result into one file, with no extra library and while offline.
 - **Estimated credits** and time (an internal estimate, not an API cost).
 
 ### 3.8 Interface and experience
@@ -544,6 +548,8 @@ Seven groups:
 ## 5. Download and install
 
 Full details and troubleshooting: [`docs/SETUP.md`](docs/SETUP.md).
+
+> **Tip for newcomers:** if PowerShell, ComfyUI or Tailscale feel unfamiliar, open this repository folder with an **AI agent** (OpenCode, Claude Code, Cursor…) and paste section 10 of `UPGRADE-PLAN.md`. The agent can read the repo, run scripts, inspect logs and walk you through setup. Still approve any delete or model-download command yourself.
 
 ### 5.1 Requirements
 
@@ -767,11 +773,11 @@ Echapic Art/
 - **AI cannot guarantee pixel-identical preservation**; always compare Before/After and review the result.
 - Not every GPU, driver, phone and browser has been tested.
 
-## 12. Version 1.0.1
+## 12. Version 1.0.2
 
-- **Version:** 1.0.1
+- **Version:** 1.0.2
 - **Release date:** 2026-12-06
-- **Status:** second public release; adds the quick paint toolbar, undo/redo outside Tools, the compact M/D/A mode badge and security documentation.
+- **Status:** third public release; adds ZIP download for all results, full-screen source previews, a five-job queue limit, a single-scroll VLM reasoning panel, language-correct image review and visible Shrink/Expand feedback.
 - **Tested on:** Windows 11, Intel i5-12450H, RTX 3050 Laptop 6 GB, 16 GB RAM, ComfyUI 0.45.0, Edge.
 - **Regular bug reports:** open an issue with steps and synthetic examples; share only log excerpts with private details removed. Report vulnerabilities through the [security policy](SECURITY.md).
 
@@ -790,4 +796,4 @@ Echapic Art is the editor layer around these excellent open projects:
 
 Model weights are **not** included in this repository; they are downloaded from their official sources under their own licenses. ComfyUI and the models keep their original licenses.
 
-No license file is bundled with the Echapic Art editor code yet. Add one before redistributing or accepting external contributions.
+The Echapic Art editor code in this repository is released under the [MIT license](LICENSE).

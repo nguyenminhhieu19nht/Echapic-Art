@@ -1,5 +1,29 @@
 # Changelog / Lịch sử phiên bản
 
+## v1.0.2 — 2026-12-06
+
+### Tiếng Việt
+
+- **Tải tất cả ảnh về:** khi một tab có từ 2 ảnh kết quả trở lên, nút **Tải tất cả ảnh về (ZIP)** xuất hiện dưới nút tải từng ảnh. ZIP được tạo ngay trong trình duyệt, không cần thư viện ngoài và vẫn chạy ngoại tuyến.
+- **Xem ảnh gốc phóng to:** ảnh thu nhỏ trong danh sách ảnh gốc mở thành khung xem toàn màn hình; chạm ra ngoài hoặc nút × để đóng.
+- **Giới hạn xếp hàng 5 job:** tab Xử lý theo lượt nhận tối đa 5 job cùng lúc; job thứ 6 trở đi chờ tới khi có chỗ trống thay vì dồn quá tải GPU 6 GB.
+- **Suy luận VLM một trang:** **Yêu cầu gốc** mặc định thu gọn và nằm chung vùng cuộn với các vai, không còn che nội dung khi prompt dài.
+- **Đánh giá ảnh đúng ngôn ngữ:** kết quả đánh giá viết theo ngôn ngữ trong Cài đặt (Tiếng Việt/English), kể cả khi prompt gốc ở ngôn ngữ khác.
+- **Biểu tượng Xóa nét tô:** đổi sang **thùng rác + cây bút** để không bị hiểu nhầm là xóa cả ảnh.
+- **Co/Giãn vùng tô có phản hồi:** hiện phần trăm vùng đã tô, mỗi lần nhấn có thông báo và hiệu ứng; bán kính điều chỉnh rõ hơn (3 px mỗi lần).
+- Ghi chú trong README/SETUP: người mới có thể dùng AI agent (OpenCode, Claude Code, Cursor…) đọc repo và hỗ trợ cài đặt.
+
+### English
+
+- **Download all images:** with two or more results in a tab, **Download all images (ZIP)** appears under the single-image download. The ZIP is built in the browser with no extra library and works offline.
+- **Full-screen source preview:** source thumbnails open a full-screen viewer; tap the backdrop or × to close.
+- **Five-job queue limit:** separate-edit tabs queue up to five jobs at once; the sixth and later wait for a free slot instead of overloading the 6 GB GPU.
+- **Single-scroll VLM reasoning:** **Original request** starts collapsed and lives inside the same scroll container as the roles, so a long prompt no longer covers the analysis.
+- **Review in the selected language:** post-render review writes in the language selected in Settings (Vietnamese/English) even when the prompt is in another language.
+- **Clear-paint icon:** now a **trash can plus pencil**, so it reads as removing the paint, not deleting the photo.
+- **Shrink/Expand feedback:** shows the painted coverage, a toast and a pulse on each click, and adjusts by 3 px per click.
+- README/SETUP note: newcomers can use an AI agent (OpenCode, Claude Code, Cursor…) to read the repo and help with setup.
+
 ## v1.0.1 — 2026-12-06
 
 ### Tiếng Việt

@@ -197,7 +197,7 @@ async function main() {
     };
     const twoFiles = ["main-0.png", "main-1.png"].map(copy);
     const manyFiles = Array.from({ length: 18 }, (_, index) => copy(`many-${index}.png`));
-    const fourFiles = Array.from({ length: 4 }, (_, index) => copy(`seq-${index}.png`));
+    const sixFiles = Array.from({ length: 6 }, (_, index) => copy(`seq-${index}.png`));
 
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), "lcim-cdp-"));
     const edge = spawn(EDGE, [
@@ -429,14 +429,14 @@ async function main() {
 
                 // Separate edits run in order and survive a reload mid-batch.
                 await click("#add-tab");
-                await setFiles("#source-file", fourFiles);
-                await waitFor("document.querySelectorAll('#image-list .image-item').length === 4");
+                await setFiles("#source-file", sixFiles);
+                await waitFor("document.querySelectorAll('#image-list .image-item').length === 6");
                 await setValue("#prompt", "Apply the same edit independently");
                 await evaluate("window.__holdNew = true");
                 const sequenceBase = await evaluate("window.__submissions.length");
                 await click("#run");
                 try {
-                    await waitFor(`window.__submissions.length === ${sequenceBase + 3}`, 20000, "three sequence jobs");
+                    await waitFor(`window.__submissions.length === ${sequenceBase + 5}`, 20000, "five sequence jobs");
                 } catch (error) {
                     const state = await evaluate(`(() => {
                         const data = JSON.parse(sessionStorage.getItem('qwen-editor-workspaces-v2'));
@@ -449,7 +449,7 @@ async function main() {
                     throw new Error(`${error.message}\n${JSON.stringify(state)}`);
                 }
                 const firstJob = await evaluate(`window.__submissions[${sequenceBase}].prompt_id`);
-                const firstGraphs = await evaluate(`window.__submissions.slice(${sequenceBase}, ${sequenceBase + 3}).map(item => item.prompt)`);
+                const firstGraphs = await evaluate(`window.__submissions.slice(${sequenceBase}, ${sequenceBase + 5}).map(item => item.prompt)`);
                 assert((await evaluate("document.querySelector('#prompt').disabled")) === true, "prompt should lock while running");
                 assert((await evaluate("document.querySelector('#resolution-number').disabled")) === true, "resolution should lock while running");
                 await send("Page.reload");
@@ -460,7 +460,7 @@ async function main() {
                 await waitFor("window.__submissions.length === 1", 15000, "fourth sequence job");
                 const lastGraph = await evaluate("window.__submissions[0].prompt");
                 await evaluate("window.__releaseAll()");
-                await waitFor("/Hoàn tất 4 lượt theo thứ tự/.test(document.querySelector('#status').textContent)", 25000, "sequence complete");
+                await waitFor("/Hoàn tất 6 lượt theo thứ tự/.test(document.querySelector('#status').textContent)", 25000, "sequence complete");
                 const sequenceGraphs = [...firstGraphs, lastGraph];
                 for (const item of sequenceGraphs) {
                     assert(Object.keys(item["5"].inputs).filter(key => key.startsWith("images.image_")).length === 1, "sequence image slots wrong");
@@ -469,7 +469,11 @@ async function main() {
                 }
                 const seeds = sequenceGraphs.map(item => item["8"].inputs.noise_seed);
                 assert(new Set(seeds).size === 1, "sequence seeds differ");
-                assert((await count("#result-list .result-item")) === 4, "sequence results missing");
+                assert((await count("#result-list .result-item")) === 6, "sequence results missing");
+                const downloadAll = await evaluate(`({
+                    hidden: document.querySelector('#download-all').hidden,
+                    text: document.querySelector('#download-all').textContent })`);
+                assert(!downloadAll.hidden && /6/.test(downloadAll.text), `download-all missing: ${JSON.stringify(downloadAll)}`);
 
                 // Result selection + language switch localizes stored status.
                 await evaluate("document.querySelector('#result-list .result-item').click()");
@@ -478,7 +482,7 @@ async function main() {
                 await click("#settings-open");
                 await click('[data-language="en"]');
                 await click("#settings-done");
-                assert((await text("#status")) === "Completed 4 separate edits", `localized status: ${await text("#status")}`);
+                assert((await text("#status")) === "Completed 6 separate edits", `localized status: ${await text("#status")}`);
                 assert((await text("#result-list .result-item")) === "Image 1", "localized result label");
                 await click("#settings-open");
                 await click('[data-language="vi"]');
@@ -486,7 +490,7 @@ async function main() {
 
                 // A missing job inside a sequence shows a per-image error.
                 await click("#add-tab");
-                await setFiles("#source-file", fourFiles[0]);
+                await setFiles("#source-file", sixFiles[0]);
                 await waitFor("document.querySelectorAll('#image-list .image-item').length === 1");
                 await setValue("#prompt", "Missing sequence job");
                 await evaluate("window.__lostNext = true");

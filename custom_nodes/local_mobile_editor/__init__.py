@@ -105,6 +105,10 @@ VLM_TRANSLATE_SYSTEM = """You translate image-editing requests into English.
 Return only the English translation of the user's request. Keep every concrete detail, object, colour and constraint.
 Do not add advice, explanations, quotes or a prefix."""
 
+VLM_TRANSLATE_REVIEW_SYSTEM = """You translate image-editing review text into Vietnamese.
+Translate every string value. Keep JSON keys, category IDs (like color_mismatch), severity IDs (low/medium/high) and numbers exactly as they are.
+Do not add, remove or explain anything. Return only the same JSON object with Vietnamese values."""
+
 VLM_FORECAST_SYSTEM = """You are the preflight forecast for an image-editing app.
 The user has NOT run the edit yet. Look at the image, the request and the current settings, then predict what the edit will probably look like and what could go wrong.
 Return only a JSON object with this shape:
@@ -1766,10 +1770,26 @@ Return only JSON:
 Use these category IDs when they fit: %s. Otherwise use "other".
 Score 100 means no introduced defect. Be conservative: only report what you can actually see.""" % ", ".join(REPORT_CATEGORIES)
 
+VLM_POSTFLIGHT_SYSTEM_VI = """Bạn là người đánh giá chất lượng sau khi chỉnh sửa ảnh.
+Ảnh thứ nhất là ẢNH GỐC; ảnh thứ hai là KẾT QUẢ bộ chỉnh sửa tạo ra.
+Chỉ đánh giá các lỗi do việc chỉnh sửa tạo ra. Phong cách có chủ đích được phép: nếu ảnh gốc hoặc kết quả là 2D/anime/minh hoạ thì đổ bóng phẳng, giải phẫu đơn giản và tỉ lệ cách điệu là đúng, không phải lỗi.
+Bỏ qua khác biệt mà người dùng yêu cầu. Nêu: thừa/thiếu tay chân, quần áo xuyên qua cơ thể, cơ thể biến dạng hoặc đổi tư thế, lệch danh tính/khuôn mặt, thay đổi nền ngoài ý muốn, đường ghép/quầng sáng, nhoè, lệch màu và ánh sáng, chữ hoặc logo hỏng.
+Chỉ trả về JSON:
+{"verdict": "pass" hoặc "warn" hoặc "fail", "score": 0, "findings": [{"category": "", "severity": "low" hoặc "medium" hoặc "high", "region": "vị trí trong ảnh", "explanation": "lý do ngắn"}], "summary": "một hoặc hai câu"}
+Dùng các category ID sau khi phù hợp: %s. Nếu không, dùng "other".
+Viết TẤT CẢ giá trị văn bản (region, explanation, summary) bằng tiếng Việt.
+Score 100 nghĩa là không có lỗi mới. Hãy thận trọng: chỉ báo lỗi bạn thực sự thấy.""" % ", ".join(REPORT_CATEGORIES)
+
 VLM_REVIEW_ROLES = {
     "anatomy": "Focus on anatomy, physics, hands, limbs, faces, contact points and clothing-body interaction.",
     "fidelity": "Focus on whether the requested edit happened and nothing unrelated changed, including background and identity.",
     "artifact": "Focus on seams, halos, blur, repeated texture, colour and lighting mismatch, and broken text or logos.",
+}
+
+VLM_REVIEW_ROLES_VI = {
+    "anatomy": "Giải phẫu, vật lý, bàn tay, tứ chi, khuôn mặt, điểm tiếp xúc và tương tác quần áo với cơ thể",
+    "fidelity": "Yêu cầu chỉnh sửa có được thực hiện không, và có thay đổi gì ngoài ý muốn không (nền, danh tính)",
+    "artifact": "Đường ghép, quầng sáng, nhoè, hoa văn lặp, lệch màu/ánh sáng, chữ hoặc logo bị hỏng",
 }
 
 VLM_AUTOTUNE_SYSTEM = """You recommend settings for a Qwen Image 2.1 editor on a 6 GB RTX 3050.
@@ -1813,28 +1833,81 @@ def _parse_review(text):
             "summary": _clean_text(data.get("summary"), 600)}
 
 
-def _review_vlm(source, result, prompt, options, technical):
+def _localize_review_vi(review, base_url, model, timeout, keep_alive):
+    """Small vision models often keep review text in English even when asked.
+    Translate the finished JSON in one text-only call and merge only the strings."""
+    payload = {
+        "summary": review.get("summary", ""),
+        "roles": [{"summary": role.get("summary", ""),
+                   "findings": [{"region": item.get("region", ""), "explanation": item.get("explanation", "")}
+                                for item in role.get("findings", [])]}
+                  for role in review.get("roles", [])],
+        "issues": [{"region": item.get("region", ""), "explanation": item.get("explanation", "")}
+                   for item in review.get("issues", [])],
+    }
+    try:
+        reply = _chat_message(base_url, model, VLM_TRANSLATE_REVIEW_SYSTEM,
+                              json.dumps(payload, ensure_ascii=False), [],
+                              min(timeout, 45), keep_alive)
+        data = _json_object(reply["content"])
+    except Exception:
+        return review
+    if not isinstance(data, dict):
+        return review
+
+    def text(value, fallback):
+        return _clean_text(value, 600) if isinstance(value, str) and value.strip() else fallback
+
+    review["summary"] = text(data.get("summary"), review.get("summary", ""))
+    translated_roles = data.get("roles") if isinstance(data.get("roles"), list) else []
+    for index, role in enumerate(review.get("roles", [])):
+        source = translated_roles[index] if index < len(translated_roles) else {}
+        if not isinstance(source, dict):
+            continue
+        role["summary"] = text(source.get("summary"), role.get("summary", ""))
+        source_findings = source.get("findings") if isinstance(source.get("findings"), list) else []
+        for position, finding in enumerate(role.get("findings", [])):
+            entry = source_findings[position] if position < len(source_findings) else {}
+            if not isinstance(entry, dict):
+                continue
+            finding["region"] = text(entry.get("region"), finding.get("region", ""))
+            finding["explanation"] = text(entry.get("explanation"), finding.get("explanation", ""))
+    translated_issues = data.get("issues") if isinstance(data.get("issues"), list) else []
+    for index, issue in enumerate(review.get("issues", [])):
+        source = translated_issues[index] if index < len(translated_issues) else {}
+        if not isinstance(source, dict):
+            continue
+        issue["region"] = text(source.get("region"), issue.get("region", ""))
+        issue["explanation"] = text(source.get("explanation"), issue.get("explanation", ""))
+    return review
+
+
+def _review_vlm(source, result, prompt, options, technical, lang=None):
     base_url = _vlm_base_url()
     timeout = _vlm_timeout()
     model = _setting("LCIM_VLM_MODEL", "") or _discover_model(base_url, timeout)
     if not model:
         raise RuntimeError("no vision model configured or discovered")
     keep_alive = _setting("LCIM_REVIEW_KEEP_ALIVE", "30s")
+    vietnamese = (lang == "vi") if lang in ("vi", "en") else _needs_translation(prompt)
     images = [_image_data_url(source), _image_data_url(result)]
     context = f"User edit request:\n{prompt}"
     hint = _context_hint(options)
     if hint:
         context += f"\n\nEditing context:\n{hint}"
-    context += "\nWrite findings and summary in " + ("Vietnamese." if _needs_translation(prompt) else "English.")
+    context += "\nWrite findings and summary in " + ("Vietnamese." if vietnamese else "English.")
     if technical:
         context += "\n\nSettings:\n" + "\n".join(f"- {key}: {value}" for key, value in technical.items())
+    context += "\n\nNgôn ngữ đầu ra: tiếng Việt. Dịch cả region và explanation." if vietnamese else "\n\nOutput language: English."
     started = time.monotonic()
     roles = []
     issues = []
+    review_system = VLM_POSTFLIGHT_SYSTEM_VI if vietnamese else VLM_POSTFLIGHT_SYSTEM
     for name, focus in VLM_REVIEW_ROLES.items():
-        entry = {"role": name, "title": focus, "findings": [], "verdict": None, "score": None}
+        localized_focus = VLM_REVIEW_ROLES_VI[name] if vietnamese else focus
+        entry = {"role": name, "title": localized_focus, "findings": [], "verdict": None, "score": None}
         try:
-            reply = _chat_message(base_url, model, VLM_POSTFLIGHT_SYSTEM, f"{context}\n\nYour focus: {focus}",
+            reply = _chat_message(base_url, model, review_system, f"{context}\n\nYour focus: {localized_focus}",
                                   images, timeout, keep_alive)
             parsed = _parse_review(reply["content"])
         except Exception as error:
@@ -1858,7 +1931,7 @@ def _review_vlm(source, result, prompt, options, technical):
     if len(usable) < len(roles) and verdict == "pass":
         verdict = "warn"  # A partial review cannot establish a clean pass.
     if not summary:
-        if _needs_translation(prompt):
+        if vietnamese:
             summary = "Không thấy lỗi mới rõ ràng." if verdict == "pass" else "Cần kiểm tra kết quả thủ công."
         else:
             summary = "No obvious new defects found." if verdict == "pass" else "Inspect the result manually."
@@ -1869,9 +1942,14 @@ def _review_vlm(source, result, prompt, options, technical):
         key = (issue["category"], issue["region"])
         if key not in {(item["category"], item["region"]) for item in unique}:
             unique.append(issue)
-    return {"available": True, "verdict": verdict, "score": score, "roles": roles, "issues": unique[:12],
-            "summary": summary, "confidence": round(len(usable) / len(roles), 2),
-            "model": model, "duration_ms": int((time.monotonic() - started) * 1000)}
+    review = {"available": True, "verdict": verdict, "score": score, "roles": roles, "issues": unique[:12],
+              "summary": summary, "confidence": round(len(usable) / len(roles), 2),
+              "model": model, "duration_ms": int((time.monotonic() - started) * 1000)}
+    if vietnamese and any(not _VIETNAMESE_RE.search(str(value))
+                          for value in [review["summary"], *[role.get("summary", "") for role in roles]]):
+        review = _localize_review_vi(review, base_url, model, timeout, keep_alive)
+        review["duration_ms"] = int((time.monotonic() - started) * 1000)
+    return review
 
 
 @_journal_safe
@@ -1912,12 +1990,13 @@ async def mobile_vlm_review(request):
         result = _image_ref(body.get("result"), "output")
         technical = _public_settings(body.get("technical"))
         prompt_id = public_text(body.get("prompt_id"), 80)
+        lang = _clean_text(body.get("lang"), 8).lower()
         options = _clean_options(body.get("options"))
     except ValueError as error:
         return web.json_response({"error": str(error)}, status=400)
     try:
         review = await asyncio.to_thread(
-            lambda: _review_vlm(_load_ref(source), _load_ref(result), prompt, options, technical))
+            lambda: _review_vlm(_load_ref(source), _load_ref(result), prompt, options, technical, lang))
         if prompt_id:
             await asyncio.to_thread(_journal_review, prompt_id, review)
     except ValueError as error:

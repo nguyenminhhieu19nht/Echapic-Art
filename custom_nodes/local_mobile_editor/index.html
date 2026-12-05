@@ -88,7 +88,7 @@
           <div class="mask-buttons" role="group" aria-label="Lịch sử mask">
             <button type="button" id="mask-undo" aria-label="Hoàn tác (Ctrl+Z)" data-label-en="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z" disabled>↶</button>
             <button type="button" id="mask-redo" aria-label="Làm lại (Ctrl+Y)" data-label-en="Redo (Ctrl+Y)" aria-keyshortcuts="Control+Y Meta+Y Control+Shift+Z Meta+Shift+Z" disabled>↷</button>
-            <button type="button" id="mask-clear" aria-label="Xóa mask" data-label-en="Clear mask" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m3 0-1 15H7L6 6m4 4v7m4-7v7"/></svg></button>
+            <button type="button" id="mask-clear" aria-label="Xóa nét tô (giữ ảnh)" title="Xóa nét tô, không xóa ảnh" data-label-en="Clear paint (keeps the image)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M7 6V3h4v3m3 0-.8 13H5.8L5 6m3 4v6m3-6v3"/><path d="m15 21 5-5 2 2-5 5h-2z"/></svg></button>
           </div>
         </div>
         <div class="mask-stage" id="mask-stage">
@@ -108,6 +108,7 @@
           </div>
         </div>
         <p class="field-hint zoom-hint" data-en="Pinch or use + / − to zoom, then one finger moves the canvas when the Hand tool is active. Double-tap resets zoom.">Chụm hai ngón hoặc dùng + / − để phóng to; khi chọn công cụ Bàn tay, một ngón để kéo ảnh. Nhấn đúp để trả về 100%.</p>
+        <p class="field-hint mask-coverage" id="mask-coverage" aria-live="polite"></p>
         <p class="field-hint" id="outpaint-hint" hidden></p>
         <p class="field-hint" id="mask-warning" hidden></p>
 
@@ -205,6 +206,7 @@
             </select></label>
             <button class="info-button" type="button" data-info="export" aria-label="Giải thích xuất ảnh">i</button>
           </div>
+          <button id="download-all" class="download download-all" type="button" data-en="Download all images" hidden>Tải tất cả ảnh về</button>
         </div>
       </div>
     </aside>
@@ -253,6 +255,7 @@
             <button type="button" class="action" id="mask-shrink" data-en="Shrink mask">− Co vùng tô</button>
             <button type="button" class="action" id="mask-grow" data-en="Expand mask">+ Giãn vùng tô</button>
           </div>
+          <p class="field-hint mask-refine-state" id="mask-refine-state" aria-live="polite"></p>
           <p class="field-hint" data-en="Use Shrink if paint spills onto the background or clothing; use Expand if the object is only partly covered. VLM also receives the red overlay to understand the target.">Dùng Co nếu tô lem sang nền/quần áo; dùng Giãn nếu vật thể còn thiếu. VLM cũng nhận lớp đỏ để hiểu bạn muốn tô gì.</p>
         </div>
         <div class="sheet-group">
@@ -358,9 +361,12 @@
         <button id="vlm-close" class="vlm-close" type="button" aria-label="Đóng" title="Đóng">×</button>
       </header>
       <div id="vlm-meta" class="vlm-meta" hidden></div>
-      <p id="vlm-request" class="vlm-request" hidden></p>
       <div id="vlm-targets" class="vlm-targets" aria-label="Chọn lượt" hidden></div>
       <div class="vlm-body" id="vlm-body">
+        <details id="vlm-request" class="vlm-request" hidden>
+          <summary data-en="Original request">Yêu cầu gốc</summary>
+          <p id="vlm-request-text"></p>
+        </details>
         <div id="vlm-empty" class="vlm-empty">
           <span class="vlm-empty-mark" aria-hidden="true">◌</span>
           <strong data-en="No reasoning yet">Chưa có suy luận</strong>
@@ -627,8 +633,13 @@
           </div>
         </section>
       </div>
-      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.0.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.0.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
+      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.2.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.2.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
     </div>
+  </dialog>
+
+  <dialog id="image-viewer" class="image-viewer" aria-label="Xem ảnh gốc">
+    <img id="image-viewer-image" alt="">
+    <button id="image-viewer-close" class="image-viewer-close" type="button" aria-label="Đóng" title="Đóng">×</button>
   </dialog>
 
   <aside id="tips-bar" class="tips-bar" aria-label="Mẹo sử dụng" hidden>

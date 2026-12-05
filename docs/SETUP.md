@@ -1,6 +1,8 @@
 # Cài đặt, kết nối và xử lý lỗi / Setup, connection and troubleshooting
 
-Tài liệu này đi kèm **Echapic Art v1.0.0**. Đọc [`../README.md`](../README.md) trước để hiểu sản phẩm và tính năng.
+Tài liệu này đi kèm **Echapic Art v1.0.2**. Đọc [`../README.md`](../README.md) trước để hiểu sản phẩm và tính năng.
+
+> **Mẹo:** nếu bạn không quen PowerShell/ComfyUI, hãy mở thư mục repo bằng một AI agent (OpenCode, Claude Code, Cursor…) và dán mục 10 của `UPGRADE-PLAN.md`. Agent có thể đọc repo, chạy script và kiểm tra log; bạn vẫn nên tự xác nhận lệnh xóa hoặc tải model.
 
 ---
 

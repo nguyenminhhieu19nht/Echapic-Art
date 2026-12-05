@@ -167,7 +167,15 @@ async function main() {
         const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#source-file" });
         await send("DOM.setFileInputFiles", { nodeId, files: [FIXTURE] });
         await waitFor("document.querySelectorAll('#image-list .image-item').length === 1");
-        await waitFor("document.querySelector('#mask-image').complete");
+        await evaluate("document.querySelector('#image-list .image-item img').click()");
+        await waitFor("document.querySelector('#image-viewer').open", 4000, "source image viewer");
+        const sourcePreview = await evaluate("document.querySelector('#image-list .image-item img').src");
+        assert((await evaluate("document.querySelector('#image-viewer-image').src")) === sourcePreview, "viewer did not show the uploaded source");
+        await click("#image-viewer-close");
+        await waitFor("!document.querySelector('#image-viewer').open", 4000, "viewer close");
+        await click("#mask-shrink");
+        assert(/Hãy tô/.test(await evaluate("document.querySelector('#toast').textContent")), "idle Shrink gave no feedback");
+        assert((await evaluate("document.querySelector('#mask-coverage').textContent")).includes("Chưa tô"), "idle coverage hint missing");
 
         const initialTool = await evaluate(`({
           quick: document.querySelector('#mask-quick-tools').hidden,
@@ -215,9 +223,11 @@ async function main() {
         })()`);
         const paintedPixels = await maskPixels();
         assert(paintedPixels > 50, `mask was not painted: ${paintedPixels}`);
+        assert(/Đã tô/.test(await evaluate("document.querySelector('#mask-refine-state').textContent")), "mask coverage feedback missing");
         assert(!(await evaluate("document.querySelector('#mask-shrink').disabled")), "Shrink button stayed disabled with a mask");
         await click("#mask-shrink");
         await sleep(200);
+        assert(/Đã co vùng tô/.test(await evaluate("document.querySelector('#toast').textContent")), "Shrink gave no visible feedback");
         const shrunkPixels = await maskPixels();
         assert(shrunkPixels > 0 && shrunkPixels < paintedPixels, `Shrink did not reduce the mask: ${paintedPixels} -> ${shrunkPixels}`);
         await click("#mask-grow");
@@ -282,6 +292,14 @@ async function main() {
         await waitFor("!document.querySelector('#vlm-open-result').hidden");
         await click("#vlm-open-result");
         await waitFor("document.querySelectorAll('#vlm-roles .vlm-role').length === 3");
+        const requestBox = await evaluate(`(() => {
+          const box = document.querySelector('#vlm-request');
+          return { inBody: Boolean(box.closest('#vlm-body')), hidden: box.hidden, open: box.open,
+            text: box.querySelector('#vlm-request-text').textContent };
+        })()`);
+        assert(requestBox.inBody && !requestBox.hidden, `original request is not inside the reasoning scroll: ${JSON.stringify(requestBox)}`);
+        assert(requestBox.open === false, "original request should start collapsed");
+        assert(requestBox.text.includes("Doi mau ao"), `original request text missing: ${requestBox.text}`);
         await evaluate("(() => { const d = document.querySelectorAll('#vlm-roles .vlm-role')[1].querySelector('details.vlm-detail'); d.open = true; })()");
         await sleep(2800);
         const detail = await evaluate(`(() => {

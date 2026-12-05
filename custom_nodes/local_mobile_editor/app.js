@@ -3,6 +3,9 @@ const STORAGE_KEY = "qwen-editor-workspaces-v2";
 const SETTINGS_KEY = "qwen-editor-settings-v1";
 const PENDING_KEY = "qwen-editor-pending-jobs-v1";
 const MODEL_SLOTS = 16;
+// Separate-edit tabs may keep five image rounds queued/processing at once.
+// Anything beyond that waits for a free slot instead of overloading the 6 GB GPU.
+const MAX_SEQUENCE_JOBS = 5;
 const clientId = sessionStorage.getItem("qwen-editor-client-v2") || crypto.randomUUID();
 sessionStorage.setItem("qwen-editor-client-v2", clientId);
 
@@ -1281,6 +1284,22 @@ function releaseImage(image) {
     if (image.url?.startsWith("blob:")) URL.revokeObjectURL(image.url);
 }
 
+/* Source thumbnails open in a lightweight full-screen viewer; click the
+   backdrop (or ×) to shrink back. */
+function openImageViewer(url, alt = "") {
+    const dialog = $("#image-viewer");
+    const image = $("#image-viewer-image");
+    if (!dialog || !image || !url) return;
+    image.src = url;
+    image.alt = alt;
+    if (!dialog.open) dialog.showModal();
+}
+
+function closeImageViewer() {
+    const dialog = $("#image-viewer");
+    if (dialog?.open) dialog.close();
+}
+
 function closeTab(id) {
     const index = tabs.findIndex(tab => tab.id === id);
     if (index < 0 || tabs[index].busy) return;
@@ -1302,6 +1321,17 @@ function renderImageRows(list, images, busy, refresh, groupNumber = 0) {
         const preview = document.createElement("img");
         preview.src = image.url;
         preview.alt = text(`Ảnh ${index + 1}: ${image.name}`, `Image ${index + 1}: ${image.name}`);
+        preview.title = text("Nhấn để xem ảnh lớn", "Click to view the full image");
+        preview.tabIndex = 0;
+        preview.setAttribute("role", "button");
+        const openPreview = () => openImageViewer(image.url, preview.alt);
+        preview.addEventListener("click", openPreview);
+        preview.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                openPreview();
+            }
+        });
         const details = document.createElement("div");
         details.className = "image-details";
         const label = document.createElement("strong");
@@ -1510,6 +1540,7 @@ async function ensureMaskCanvas(tab) {
         tab.maskSourceUrl = url;
         tab.maskSourceBitmap = bitmap;
         tab.maskCount = 0;
+        tab.maskMeasure = undefined;
         tab.maskHistory = [];
         tab.maskRedo = [];
     } catch {
@@ -1520,6 +1551,32 @@ async function ensureMaskCanvas(tab) {
 
 function maskDirty(tab) {
     return Boolean(tab.maskCanvas && tab.maskCount);
+}
+
+function maskCoverage(tab) {
+    if (!tab?.maskCanvas || !tab.maskCount) return 0;
+    const now = Date.now();
+    if (tab.maskMeasure && tab.maskMeasure.revision === tab.maskRevision && now - tab.maskMeasure.at < 250) return tab.maskMeasure.percent;
+    const canvas = tab.maskCanvas;
+    const { width, height } = canvas;
+    const data = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, width, height).data;
+    let painted = 0;
+    const step = Math.max(1, Math.floor(Math.sqrt(width * height / 200000)));
+    for (let y = 0; y < height; y += step) {
+        for (let x = 0; x < width; x += step) {
+            if (data[(y * width + x) * 4 + 3] > 32) painted++;
+        }
+    }
+    const percent = painted * step * step / Math.max(1, width * height) * 100;
+    const rounded = percent < 1 ? Math.round(percent * 10) / 10 : Math.round(percent);
+    tab.maskMeasure = { at: now, percent: rounded, revision: tab.maskRevision };
+    return rounded;
+}
+
+function maskCoverageLabel(tab) {
+    if (!maskDirty(tab)) return text("Tô một vùng để bật Co/Giãn.", "Paint a region to enable Shrink/Expand.");
+    const percent = maskCoverage(tab);
+    return text(`Đã tô ~${percent}% ảnh · mỗi lần co/giãn 3 px`, `Painted ~${percent}% · each click adjusts 3 px`);
 }
 
 let maskLayoutFrame = 0;
@@ -1679,6 +1736,7 @@ function pushMaskHistory(tab) {
 function applyMaskSnapshot(tab, image, count) {
     tab.maskCanvas.getContext("2d").putImageData(image, 0, 0);
     tab.maskCount = Math.max(0, count);
+    tab.maskMeasure = undefined;
     tab.maskRevision = (tab.maskRevision || 0) + 1;
     invalidateMaskOverlay(tab);
     paintMaskView();
@@ -1757,6 +1815,7 @@ function floodMask(point) {
     }
     mask.putImageData(imageData, 0, 0);
     tab.maskCount += touched;
+    tab.maskMeasure = undefined;
     tab.maskRevision = (tab.maskRevision || 0) + 1;
     invalidateMaskOverlay(tab);
     paintMaskView();
@@ -1795,6 +1854,7 @@ function clearMask() {
     pushMaskHistory(tab);
     tab.maskCanvas.getContext("2d").clearRect(0, 0, tab.maskCanvas.width, tab.maskCanvas.height);
     tab.maskCount = 0;
+    tab.maskMeasure = undefined;
     tab.maskRevision = (tab.maskRevision || 0) + 1;
     invalidateMaskOverlay(tab);
     paintMaskView();
@@ -1805,7 +1865,10 @@ function clearMask() {
 
 function adjustMaskedRegion(direction) {
     const tab = selected();
-    if (!tab?.maskCanvas) return;
+    if (!tab?.maskCanvas) {
+        toast(text("Thêm ảnh gốc trước khi co hoặc giãn vùng tô.", "Add a source image before shrinking or expanding the mask."));
+        return;
+    }
     if (!maskDirty(tab)) {
         toast(text("Hãy tô một vùng trước khi co hoặc giãn.", "Paint a region before shrinking or expanding it."));
         return;
@@ -1813,8 +1876,8 @@ function adjustMaskedRegion(direction) {
     const width = tab.maskCanvas.width;
     const height = tab.maskCanvas.height;
     const display = $("#mask-image").getBoundingClientRect().width;
-    // 2 screen pixels, converted to mask pixels; at least 1 so the button always does something.
-    const radius = Math.max(1, Math.round(2 * width / (display > 32 ? display : width)));
+    // 3 screen pixels, converted to mask pixels; at least 1 so the button always does something.
+    const radius = Math.max(1, Math.round(3 * width / (display > 32 ? display : width)));
     const offsets = [[-radius, 0], [radius, 0], [0, -radius], [0, radius],
         [-radius, -radius], [radius, -radius], [-radius, radius], [radius, radius]];
     const temp = document.createElement("canvas");
@@ -1839,12 +1902,22 @@ function adjustMaskedRegion(direction) {
     target.clearRect(0, 0, width, height);
     target.drawImage(temp, 0, 0);
     tab.maskCount = painted ? painted * step * step : 0;
+    tab.maskMeasure = undefined;
     tab.maskRevision = (tab.maskRevision || 0) + 1;
     invalidateMaskOverlay(tab);
     paintMaskView();
     renderMaskSummary();
     updateMaskWarning(tab);
     save();
+    const button = $(direction < 0 ? "#mask-shrink" : "#mask-grow");
+    button.classList.remove("pulse");
+    void button.offsetWidth;
+    button.classList.add("pulse");
+    setTimeout(() => button.classList.remove("pulse"), 420);
+    const percent = maskCoverage(tab);
+    toast(direction < 0
+        ? text(`Đã co vùng tô · còn ~${percent}% ảnh`, `Mask shrunk · ~${percent}% of the image painted`)
+        : text(`Đã giãn vùng tô · còn ~${percent}% ảnh`, `Mask expanded · ~${percent}% of the image painted`));
 }
 
 function maskEdgeMap(tab) {
@@ -1972,6 +2045,21 @@ function renderMaskSummary() {
     $("#mask-redo").disabled = !tab.maskRedo?.length;
     $("#mask-shrink").disabled = !maskDirty(tab);
     $("#mask-grow").disabled = !maskDirty(tab);
+    const refineState = $("#mask-refine-state");
+    if (refineState && !maskPointer.active) refineState.textContent = maskCoverageLabel(tab);
+    for (const id of ["#mask-shrink", "#mask-grow"]) {
+        const button = $(id);
+        button.disabled = false;
+        button.classList.toggle("is-idle", !maskDirty(tab));
+        button.setAttribute("aria-disabled", String(!maskDirty(tab)));
+        button.title = maskDirty(tab)
+            ? text("Nhấn để điều chỉnh 3 px", "Click to adjust by 3 px")
+            : text("Tô một vùng trước", "Paint a region first");
+    }
+    const coverage = $("#mask-coverage");
+    if (coverage && !maskPointer.active) coverage.textContent = maskDirty(tab)
+        ? text(`Đã tô ~${maskCoverage(tab)}% ảnh · Co/Giãn nằm trong Công cụ`, `Painted ~${maskCoverage(tab)}% · Shrink/Expand live in Tools`)
+        : text("Chưa tô vùng · mở Công cụ để Co/Giãn", "No paint yet · open Tools for Shrink/Expand");
     applyMaskToolUI();
     $("#mask-protect").checked = Boolean(tab.protect);
     $("#outpaint-enable").checked = Boolean(tab.outpaint);
@@ -2005,8 +2093,6 @@ function renderMask() {
     $("#mask-offset-number").value = settings.offsetSize || 34;
     $("#mask-snap").checked = settings.maskSnap !== false;
     maskPointer.tool = tab.maskTool || "move";
-    $("#mask-shrink").disabled = !maskDirty(tab);
-    $("#mask-grow").disabled = !maskDirty(tab);
     if (!maskDirty(tab) || tab.outpaint) $("#mask-warning").hidden = true;
     $("#outpaint-hint").hidden = !tab.outpaint;
     if (tab.outpaint) $("#outpaint-hint").textContent = outpaintHint(tab);
@@ -2297,6 +2383,7 @@ function bindMask() {
         }
         if (maskPointer.active) {
             maskPointer.active = false;
+            renderMaskSummary();
             renderCost();
             $("#advanced-summary").textContent = summaryValue(selected());
             updateMaskWarning(selected());
@@ -2670,6 +2757,10 @@ function renderResult() {
     $("#download").href = tab.result.url;
     $("#download").download = tab.result.filename;
     $("#download").textContent = text("Tải ảnh về", "Download image");
+    const ready = (tab.results || []).filter(result => result?.url && !result.error).length;
+    const downloadAll = $("#download-all");
+    downloadAll.hidden = ready < 2;
+    downloadAll.textContent = text(`Tải tất cả ${ready} ảnh về (ZIP)`, `Download all ${ready} images (ZIP)`);
     $(".compare button[data-view=before]").disabled = !tab.before;
     selectView(tab.view, true);
 }
@@ -3084,13 +3175,14 @@ function renderVlmContent(force = false) {
             : text("3 vai đang tắt · Qwen chỉ nhận prompt của bạn", "3 roles off · Qwen gets only your prompt");
     renderVlmMeta($("#vlm-meta"), data);
     const request = $("#vlm-request");
+    const requestText = $("#vlm-request-text");
     const showRequest = Boolean(hasTrace && (data.request || data.source_prompt));
     request.hidden = !showRequest;
     if (showRequest) {
         const source = data.source_prompt || data.request;
         const translated = data.translated && data.prompt_used ? ` → ${data.prompt_used}` : "";
-        request.textContent = text(`Yêu cầu gốc: ${source}${translated}`, `Original request: ${source}${translated}`);
-    } else request.textContent = "";
+        requestText.textContent = text(`${source}${translated}`, `${source}${translated}`);
+    } else requestText.textContent = "";
 
     const empty = $("#vlm-empty");
     const list = $("#vlm-roles");
@@ -3710,7 +3802,7 @@ async function scheduleSequence(tab, analysis = null) {
     if (tab.scheduling) return;
     tab.scheduling = true;
     try {
-        while (tab.busy && tab.sequenceJobs.length < 3 && tab.nextRound < tab.totalRounds) {
+        while (tab.busy && tab.sequenceJobs.length < MAX_SEQUENCE_JOBS && tab.nextRound < tab.totalRounds) {
             const index = tab.nextRound++;
             const task = { index, id: null };
             tab.sequenceJobs.push(task);
@@ -4081,6 +4173,121 @@ async function scanPending() {
 }
 
 /* ---------- Export ---------- */
+const CRC32_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+        let value = n;
+        for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+        table[n] = value >>> 0;
+    }
+    return table;
+})();
+
+function crc32(bytes) {
+    let value = 0xffffffff;
+    for (let index = 0; index < bytes.length; index++) {
+        value = CRC32_TABLE[(value ^ bytes[index]) & 0xff] ^ (value >>> 8);
+    }
+    return (value ^ 0xffffffff) >>> 0;
+}
+
+/* Build a ZIP archive with stored (uncompressed) entries: no extra library,
+   works offline, and every result keeps its original bytes. */
+function zipStore(entries) {
+    const encoder = new TextEncoder();
+    const chunks = [];
+    const central = [];
+    let offset = 0;
+    for (const entry of entries) {
+        const name = encoder.encode(entry.name);
+        const data = entry.data;
+        const crc = crc32(data);
+        const now = new Date();
+        const time = ((now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2)) & 0xffff;
+        const day = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xffff;
+        const local = new Uint8Array(30 + name.length);
+        const view = new DataView(local.buffer);
+        view.setUint32(0, 0x04034b50, true);
+        view.setUint16(4, 20, true);
+        view.setUint16(6, 0x0800, true);
+        view.setUint16(8, 0, true);
+        view.setUint16(10, time, true);
+        view.setUint16(12, day, true);
+        view.setUint32(14, crc, true);
+        view.setUint32(18, data.length, true);
+        view.setUint32(22, data.length, true);
+        view.setUint16(26, name.length, true);
+        view.setUint16(28, 0, true);
+        local.set(name, 30);
+        chunks.push(local, data);
+        central.push({ name, crc, size: data.length, time, day, offset });
+        offset += local.length + data.length;
+    }
+    const centralStart = offset;
+    for (const item of central) {
+        const record = new Uint8Array(46 + item.name.length);
+        const view = new DataView(record.buffer);
+        view.setUint32(0, 0x02014b50, true);
+        view.setUint16(4, 20, true);
+        view.setUint16(6, 20, true);
+        view.setUint16(8, 0x0800, true);
+        view.setUint16(10, 0, true);
+        view.setUint16(12, item.time, true);
+        view.setUint16(14, item.day, true);
+        view.setUint32(16, item.crc, true);
+        view.setUint32(20, item.size, true);
+        view.setUint32(24, item.size, true);
+        view.setUint16(28, item.name.length, true);
+        view.setUint32(42, item.offset, true);
+        record.set(item.name, 46);
+        chunks.push(record);
+        offset += record.length;
+    }
+    const end = new Uint8Array(22);
+    const view = new DataView(end.buffer);
+    view.setUint32(0, 0x06054b50, true);
+    view.setUint16(8, central.length, true);
+    view.setUint16(10, central.length, true);
+    view.setUint32(12, offset - centralStart, true);
+    view.setUint32(16, centralStart, true);
+    chunks.push(end);
+    return new Blob(chunks, { type: "application/zip" });
+}
+
+async function downloadAllResults() {
+    const tab = selected();
+    const results = (tab?.results || []).filter(result => result?.url && !result.error);
+    if (results.length < 2) return;
+    const button = $("#download-all");
+    const label = text("Tải tất cả ảnh về", "Download all images");
+    button.disabled = true;
+    button.textContent = text("Đang gói ảnh…", "Packing images…");
+    try {
+        const entries = [];
+        for (let index = 0; index < results.length; index++) {
+            const response = await fetch(results[index].url);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = new Uint8Array(await response.arrayBuffer());
+            const extension = (results[index].filename?.match(/\.[a-z0-9]+$/i) || [".png"])[0];
+            entries.push({ name: `echapic-${String(index + 1).padStart(2, "0")}${extension}`, data });
+        }
+        const url = URL.createObjectURL(zipStore(entries));
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `echapic-art-${tab.number || 1}-${entries.length}-anh.zip`;
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        toast(text(`Đã tải ${entries.length} ảnh trong một tệp ZIP.`, `Downloaded ${entries.length} images as one ZIP file.`));
+    } catch (error) {
+        toast(text(`Không gói được ảnh: ${error.message}`, `Could not pack the images: ${error.message}`));
+    } finally {
+        button.disabled = false;
+        button.textContent = label;
+    }
+}
+
 async function downloadConverted(format, quality) {
     const tab = selected();
     if (!tab?.result) return;
@@ -4145,7 +4352,7 @@ function render() {
         button.disabled = tab.busy;
     });
     $("#mode-hint").textContent = tab.mode === "sequence"
-        ? text("Mỗi ảnh là một lượt riêng; tối đa 3 lượt xếp hàng cùng lúc.", "Each image is a separate edit; up to 3 queued at once.")
+        ? text("Mỗi ảnh là một lượt riêng; tối đa 5 lượt xếp hàng cùng lúc, ảnh tiếp theo chờ tới khi có chỗ.", "Each image is a separate edit; up to 5 queued at once, later images wait for a free slot.")
         : text("Nhiều ảnh được ghép trong một lượt chỉnh sửa.", "All images are combined in one edit.");
     $("#speed-mode").value = tab.speed || "balanced";
     $("#speed-mode").disabled = tab.busy;
@@ -4407,6 +4614,11 @@ $("#download").addEventListener("click", event => {
     }
     downloadConverted(format, quality);
 });
+$("#download-all").addEventListener("click", downloadAllResults);
+$("#image-viewer-close").addEventListener("click", closeImageViewer);
+$("#image-viewer").addEventListener("click", event => {
+    if (event.target === $("#image-viewer")) closeImageViewer();
+});
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     render();
@@ -4487,7 +4699,7 @@ async function reviewResult(tab) {
     delete result.reviewError;
     if (tab.id === selectedId) renderQuality(tab);
     try {
-        const data = await postMobile("vlm-review", {prompt_id: result.prompt_id, source: result.source, result: result.artifact, prompt: result.prompt, technical: result.technical});
+        const data = await postMobile("vlm-review", {prompt_id: result.prompt_id, source: result.source, result: result.artifact, prompt: result.prompt, lang: language, technical: result.technical});
         if (!data.available) throw new Error(data.error || "VLM unavailable");
         result.review = data;
     } catch (error) { result.reviewError = text(`Không đánh giá được: ${error.message}`, `Could not review: ${error.message}`); }

@@ -1,6 +1,6 @@
 # Tính năng và cài đặt / Features and settings
 
-Tài liệu tham chiếu cho **Echapic Art v1.0.0**. Giao diện có hai ngôn ngữ Việt/Anh; tên trong ngoặc là nhãn tiếng Anh.
+Tài liệu tham chiếu cho **Echapic Art v1.0.2**. Giao diện có hai ngôn ngữ Việt/Anh; tên trong ngoặc là nhãn tiếng Anh.
 
 ---
 
