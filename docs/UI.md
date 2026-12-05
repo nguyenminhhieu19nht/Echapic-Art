@@ -37,7 +37,7 @@ Trên điện thoại, các thẻ xếp dọc, nút chạm lớn hơn, thanh ch�
 
 ![Mask tools](screenshots/mask-tools.png)
 
-Bốn nhóm công cụ: **Cọ**, **Tẩy**, **Chạm vùng**, **Bàn tay**; kèm Hoàn tác, Xóa mask, cỡ cọ, bù con trỏ, bám biên, co/giãn và bảo vệ vùng tô.
+Bốn nhóm công cụ trong sheet: **Cọ**, **Tẩy**, **Chạm vùng**, **Bàn tay** (mặc định); kèm cỡ cọ, bù con trỏ, bám biên, co/giãn và bảo vệ vùng tô. Sau khi chọn **Cọ**, một hàng biểu tượng **Cọ / Tẩy / Bàn tay** xuất hiện ngay trên khung ảnh để đổi nhanh. **Hoàn tác**, **Làm lại** và **Xóa mask** nằm phía trên bên phải khung ảnh, ngoài sheet Công cụ.
 
 ### Vẽ mask thực tế
 

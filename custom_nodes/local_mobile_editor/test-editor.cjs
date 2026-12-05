@@ -296,6 +296,9 @@ async function main() {
             assert((await evaluate("document.querySelector('#resolution-slider').value")) === "704", "number did not update slider");
 
             // Mask / protect / outpaint controls.
+            await click("#tools-open");
+            await waitFor("document.querySelector('#tools-dialog').open");
+            await click('#tools-dialog [data-mask-tool="brush"]');
             const painted = await evaluate(`(async () => {
                 const canvas = document.querySelector('#mask-canvas');
                 const rect = canvas.getBoundingClientRect();

@@ -1,5 +1,29 @@
 # Changelog / Lịch sử phiên bản
 
+## v1.0.1 — 2026-12-06
+
+### Tiếng Việt
+
+- **Công cụ mặc định là Bàn tay:** mở ảnh ra có thể kéo/phóng trước, không vô tình tô khi chưa chọn cọ.
+- **Thanh công cụ nhanh trên khung ảnh:** chỉ xuất hiện sau khi chọn **Cọ** trong Công cụ; đổi qua lại Cọ / Tẩy / Bàn tay bằng một chạm. Thông số chi tiết vẫn nằm trong Công cụ.
+- **Hoàn tác / Làm lại / Xóa mask ra ngoài Công cụ:** ba nút nằm phía trên bên phải khung tô, có phím tắt **Ctrl+Z**, **Ctrl+Y** (và **Ctrl+Shift+Z**).
+- **Sửa lỗi Co / Giãn vùng tô:** nút không còn bị khóa, phép co/giãn tính đúng theo tỉ lệ ảnh đang hiển thị và có thể hoàn tác.
+- **Chế độ chỉnh sửa gọn:** select ba mục thay bằng một biểu tượng **M / D / A**; chạm vào mới mở bảng mô tả chi tiết từng chế độ.
+- Làm rõ mô hình quyền riêng tư trong README: xử lý trên PC, dùng ngoại tuyến sau khi cài, điện thoại chỉ gửi yêu cầu đến PC và kết quả lưu cục bộ. Thêm [chính sách bảo mật](SECURITY.md), [giấy phép MIT](LICENSE) và [trang giới thiệu tĩnh](docs/index.html).
+- Sửa lỗi chuẩn bị runtime: `prepare-runtime.ps1` dừng sớm và hướng dẫn chạy trình cài đặt nếu thiếu gói ComfyUI Portable.
+- Cập nhật tên tiếng Việt của ứng dụng web cài đặt được (PWA): **Echapic Art - Chỉnh sửa ảnh AI**.
+
+### English
+
+- **Hand is now the default tool:** pan/zoom an image first without accidentally painting before picking a brush.
+- **Quick toolbar above the canvas:** appears only after **Brush** is chosen in Tools; switch Brush / Eraser / Hand with one tap. Detailed settings stay inside Tools.
+- **Undo / Redo / Clear mask moved out of Tools:** three buttons at the top-right of the paint area, with **Ctrl+Z**, **Ctrl+Y** (and **Ctrl+Shift+Z**) shortcuts.
+- **Fixed Shrink / Expand mask:** buttons are no longer stuck disabled, the radius follows the displayed image scale, and the result can be undone.
+- **Compact editing mode:** the three-item select is now an **M / D / A** badge; tap it to open a panel with a detailed description of each mode.
+- Clarified the privacy model in the README: process on the PC, work offline after setup, phone access only sends requests to the PC, and results stay local. Added a [security policy](SECURITY.md), an [MIT license](LICENSE) and a [static landing page](docs/index.html).
+- Fixed runtime preparation: `prepare-runtime.ps1` now stops early and points to the installer if the ComfyUI Portable archive is missing.
+- Updated the Vietnamese name of the installable web app (PWA) to **Echapic Art - Chỉnh sửa ảnh AI**.
+
 ## 1.0.0 — 2026-12-04 (12/4/2026)
 
 Bản public đầu tiên của **Echapic Art** (Edit + Change + Picture + Art).

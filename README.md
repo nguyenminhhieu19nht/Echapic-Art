@@ -1,12 +1,17 @@
 # Echapic Art
 
-**E**dit · **Cha**nge · **Pic**ture · **Art** — a private, local AI photo editor built on ComfyUI and Qwen Image 2.1.
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Privacy: local by default](https://img.shields.io/badge/privacy-local%20by%20default-2fb7a6.svg)](#9-dữ-liệu-quyền-riêng-tư-và-bảo-mật)
 
-**Version 1.0.0** · first public release **2026-12-04** (12/4/2026)
+**E**dit · **Cha**nge · **Pic**ture · **Art** — a local AI photo editor for Windows, built on ComfyUI and Qwen Image 2.1.
 
-[Tiếng Việt](#tiếng-việt) · [English](#english) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [UI tour](docs/UI.md)
+Trình chỉnh sửa ảnh bằng AI chạy cục bộ trên Windows, xây dựng trên ComfyUI và Qwen Image 2.1.
 
-> **Short version:** your photos stay on your computer. The browser editor talks only to the ComfyUI server on your own machine (or to that machine through your private Tailscale network). No cloud account, no per-image credit, no image upload to a third party.
+**Latest published version: v1.0.1** · [Release notes / Lịch sử phiên bản](CHANGELOG.md)
+
+[Tiếng Việt](#tiếng-việt) · [English](#english) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [UI tour](docs/UI.md) · [Security / Bảo mật](SECURITY.md) · [Landing page source / Mã trang giới thiệu](docs/index.html)
+
+> Edit offline on your PC after setup. If you connect by phone, your phone sends edit requests and selected images to your PC; the PC processes the edits and saves the results locally. The default setup does not use a cloud image API.
 
 ![Echapic Art on a phone](docs/screenshots/main-mobile.png)
 
@@ -24,7 +29,7 @@ Sản phẩm gồm ba phần:
 2. **Custom node `local_mobile_editor`** mở giao diện `/mobile`, thêm các tuyến API cho phân tích VLM, dự đoán, đánh giá ảnh, báo cáo lỗi và nhật ký chạy.
 3. **Giao diện PWA** dùng được trên trình duyệt máy tính, điện thoại Android/iOS, có thể "Cài đặt ứng dụng" để mở như app riêng.
 
-Ảnh gốc, ảnh kết quả, prompt, lịch sử chạy và báo cáo lỗi đều nằm trên máy của bạn. Echapic Art không gọi API tạo ảnh đám mây, không tải ảnh lên máy chủ của tác giả và không dùng credit theo lượt.
+Sau khi cài môi trường chạy và tải đủ mô hình, bạn có thể chỉnh ảnh ngoại tuyến trên PC. Nếu dùng điện thoại, trình duyệt gửi yêu cầu chỉnh sửa và ảnh đã chọn đến PC qua Tailscale riêng; PC xử lý và lưu kết quả cục bộ. Điện thoại phải kết nối được với PC và không tự chạy mô hình. Cấu hình mặc định không dùng API tạo ảnh đám mây và không tính phí theo lượt.
 
 ## 2. Khác biệt so với các cách chỉnh sửa ảnh khác
 
@@ -32,7 +37,7 @@ Sản phẩm gồm ba phần:
 |---|---|---|---|
 | Cách làm | Tự chọn vùng, kéo màu, blend, clone, retouch từng pixel | Gõ prompt, gửi ảnh lên dịch vụ, nhận kết quả | Gõ yêu cầu bằng ngôn ngữ tự nhiên, khoanh vùng nếu cần; AI hiểu ảnh và lập kế hoạch chỉnh sửa |
 | Nơi xử lý | Máy của bạn | Máy chủ của nhà cung cấp | **Máy của bạn** (GPU local) |
-| Quyền riêng tư | Cao | Ảnh phải tải lên cloud | **Cao**: ảnh không rời máy, trừ khi bạn tự bật kết nối từ xa |
+| Quyền riêng tư | Tùy công cụ và cấu hình | Ảnh được gửi đến dịch vụ | **Xử lý trên PC theo mặc định**; điện thoại gửi ảnh đến PC nếu dùng truy cập từ xa |
 | Chi phí | Mua license / thuê bao phần mềm | Credit hoặc thuê bao theo tháng, tính theo lượt | **Không phí theo lượt**; chỉ tốn điện và phần cứng của bạn |
 | Giữ chi tiết gốc | Rất tốt nếu làm kỹ, nhưng tốn thời gian | Hạn chế; AI dễ đổi mặt, chữ, logo, bố cục | Kiểm soát bằng mask, denoise, khóa cấu trúc, khóa chủ thể, ảnh tham chiếu và VLM |
 | Điều khiển vùng | Chính xác tuyệt đối bằng tay | Thường chỉ prompt, ít khi khoanh vùng chính xác | **Mask + cọ + tẩy + chạm vùng + bảo vệ vùng tô + mở rộng khung** |
@@ -44,7 +49,7 @@ Sản phẩm gồm ba phần:
 | Tốc độ | Nhanh với thao tác nhỏ, chậm với retouch lớn | Vài giây đến vài chục giây | Tùy GPU: khoảng 1–3 phút ở chế độ Turbo trên GPU 6 GB; chậm hơn ở chế độ chất lượng cao |
 | Kiểm soát phiên bản | File PSD/layered | Phụ thuộc dịch vụ, model có thể đổi | **Bạn giữ code, model, workflow và dữ liệu** |
 
-**Tóm lại:** công cụ truyền thống mạnh về kiểm soát pixel nhưng chậm và đòi kỹ năng; AI đám mây nhanh và dễ nhưng phải đánh đổi quyền riêng tư, chi phí và độ ổn định. Echapic Art lấy thế mạnh **hiểu ngôn ngữ** của AI, thêm **kiểm soát vùng** của công cụ truyền thống, và đặt toàn bộ pipeline **trên máy của bạn**.
+**Tóm lại:** công cụ truyền thống mạnh về kiểm soát pixel nhưng chậm và đòi kỹ năng; AI đám mây nhanh và dễ nhưng phải đánh đổi quyền riêng tư, chi phí và độ ổn định. Echapic Art lấy thế mạnh **hiểu ngôn ngữ** của AI, thêm **kiểm soát vùng** của công cụ truyền thống, và mặc định xử lý ảnh **trên máy của bạn**.
 
 ## 3. Tính năng chính
 
@@ -164,7 +169,7 @@ Chi tiết đầy đủ và xử lý lỗi: [`docs/SETUP.md`](docs/SETUP.md).
 - GPU NVIDIA (đã kiểm thử RTX 3050 Laptop 6 GB VRAM), driver hỗ trợ CUDA 12.6.
 - RAM khuyến nghị 16 GB; ổ trống khoảng 40–50 GB.
 - Microsoft Edge (hoặc Chrome) để mở giao diện.
-- Không bắt buộc Internet sau khi đã tải đủ model. Ollama chỉ cần nếu dùng VLM.
+- Sau khi cài đặt và tải đủ mô hình, chỉnh ảnh trực tiếp trên PC không cần Internet. Ollama là tùy chọn cho VLM.
 
 ### 5.2 Tải repo
 
@@ -282,7 +287,7 @@ Lưu ý:
 - Không bật Funnel; Echapic Art chỉ dùng Serve nội bộ tailnet.
 - Máy tính phải bật, không ngủ, ComfyUI đang chạy.
 - Tailscale có thể dùng relay mã hóa khi không kết nối trực tiếp được; đây không phải cloud AI nhưng vẫn có hạ tầng mạng trung gian.
-- Không chia sẻ link cho người ngoài tailnet. Ai vào được giao diện ComfyUI có thể đọc input/output và dùng GPU của bạn.
+- Chỉ cấp quyền trong tailnet cho người dùng và thiết bị đáng tin cậy. Người truy cập được ComfyUI có thể đọc ảnh đầu vào, kết quả, nhật ký hoặc gửi tác vụ dùng GPU.
 
 ### 6.3 Cài như app trên điện thoại
 
@@ -334,14 +339,12 @@ $env:LCIM_VLM_THINKING = "0"
 
 ## 9. Dữ liệu, quyền riêng tư và bảo mật
 
-- **Không có API cloud** cho tạo/chỉnh ảnh. Ảnh được xử lý bởi ComfyUI trên máy bạn.
-- Ảnh gốc nằm trong `ComfyUI_windows_portable/ComfyUI/input/`; kết quả trong `output/Qwen_Image_2.1/`.
-- Cài đặt giao diện lưu trong `localStorage` của trình duyệt.
-- Job đang chạy lưu trong `localStorage` để khôi phục qua `/history`.
-- Nhật ký chạy và báo cáo lỗi nằm trong `custom_nodes/local_mobile_editor/data/` (đã bị `.gitignore`).
-- Service worker **không cache** ảnh, prompt hay response riêng tư.
-- Repo công khai **không chứa**: model, runtime ComfyUI, ảnh đã chỉnh, lịch sử cá nhân, log máy, file cài Tailscale, thông tin tài khoản.
-- Khi dùng Tailscale, chỉ thiết bị trong tailnet của bạn được truy cập. Không bật Funnel, không port-forward.
+- **Chỉnh ảnh ngoại tuyến trên PC:** quá trình tải runtime và mô hình ban đầu cần Internet. Sau khi cài đặt, ComfyUI xử lý trên PC; nếu bật VLM (mô hình ngôn ngữ thị giác), hãy dùng Ollama và một mô hình đã tải về trên cùng máy.
+- **Dùng điện thoại:** điện thoại gửi ảnh và yêu cầu qua Tailscale Serve và nhận kết quả từ PC để hiển thị. PC lưu kết quả cục bộ; nếu bạn tải ảnh xuống điện thoại, điện thoại cũng có một bản sao. Giới hạn quyền trong tailnet, không bật Funnel và không mở cổng router.
+- **Tệp trên PC:** với bản cài mặc định, trong `ComfyUI_windows_portable/ComfyUI/`, ảnh tải lên nằm ở `input/`, kết quả ở `output/Qwen_Image_2.1/`, nhật ký và báo cáo ở `custom_nodes/local_mobile_editor/data/`. Nhật ký có thể chứa prompt và tham chiếu ảnh. Các thư mục dữ liệu này không được đưa vào Git.
+- **Dữ liệu trình duyệt:** tùy chọn và thông tin khôi phục tác vụ lưu trong `localStorage`. Trạng thái tab, có thể gồm prompt và tham chiếu ảnh đã tải lên hoặc ảnh kết quả, lưu trong `sessionStorage`. Service worker không lưu ảnh, prompt hay phản hồi vào bộ nhớ đệm.
+- **VLM từ xa:** mặc định VLM dùng điểm cuối trên cùng PC. Nếu bật VLM và đặt `LCIM_VLM_BASE_URL` trỏ sang máy chủ khác, ảnh và prompt có thể được gửi đến máy chủ đó.
+- Xem [chính sách bảo mật](SECURITY.md) để báo cáo lỗ hổng qua kênh riêng. Không đính kèm dữ liệu thật vào báo cáo.
 
 ## 10. Cấu trúc repo
 
@@ -349,7 +352,9 @@ $env:LCIM_VLM_THINKING = "0"
 Echapic Art/
 ├─ README.md                     Tổng quan song ngữ
 ├─ CHANGELOG.md                  Lịch sử phiên bản
+├─ SECURITY.md                   Chính sách báo cáo bảo mật
 ├─ docs/
+│  ├─ index.html                 Trang giới thiệu tĩnh cho tài liệu công khai
 │  ├─ SETUP.md                   Cài đặt, kết nối, xử lý lỗi chi tiết
 │  ├─ FEATURES.md                Tham chiếu tính năng và cài đặt
 │  ├─ UI.md                      Tour giao diện kèm ảnh
@@ -382,13 +387,13 @@ Echapic Art/
 - **AI không đảm bảo giữ nguyên pixel**; luôn xem Trước/Sau và đánh giá ảnh.
 - Chưa kiểm thử đầy đủ trên mọi GPU, driver, điện thoại và trình duyệt.
 
-## 12. Phiên bản 1.0.0
+## 12. Phiên bản 1.0.1
 
-- **Phiên bản:** 1.0.0
-- **Ngày public lần đầu:** 2026-12-04 (12/4/2026)
-- **Trạng thái:** bản public đầu tiên; code, tài liệu, workflow và test UI đi kèm.
+- **Phiên bản:** 1.0.1
+- **Ngày phát hành:** 2026-12-06
+- **Trạng thái:** bản public thứ hai; thêm thanh công cụ nhanh trên khung tô, hoàn tác/làm lại ngoài Công cụ, chế độ chỉnh sửa gọn M/D/A và tài liệu bảo mật.
 - **Nền tảng đã kiểm thử:** Windows 11, Intel i5-12450H, RTX 3050 Laptop 6 GB, 16 GB RAM, ComfyUI 0.45.0, Edge.
-- **Đóng góp:** mở issue kèm log, ảnh minh họa không chứa dữ liệu cá nhân và các bước tái hiện.
+- **Báo lỗi thông thường:** mở issue kèm các bước và ví dụ giả lập; chỉ chia sẻ trích đoạn log đã loại bỏ thông tin riêng tư. Báo lỗ hổng theo [chính sách bảo mật](SECURITY.md).
 
 Xem [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -406,7 +411,7 @@ It has three parts:
 2. The **`local_mobile_editor` custom node**, which serves `/mobile` and adds VLM analysis, forecasting, image review, issue reports and run records.
 3. A **PWA** that works in a desktop browser or on Android/iOS and can be installed like an app.
 
-Source images, results, prompts, run history and reports stay on your machine. Echapic Art does not call a cloud image API, does not upload your photos to the author, and has no per-image credits.
+After installing the runtime and models, you can edit offline on the PC. If you use a phone, its browser sends edit requests and selected images to the PC over private Tailscale access. The PC processes the edits and saves results locally. The phone must be able to reach the PC and does not run the model. The default setup does not use a cloud image API or charge per edit.
 
 ## 2. How it differs from other editors
 
@@ -414,7 +419,7 @@ Source images, results, prompts, run history and reports stay on your machine. E
 |---|---|---|---|
 | Method | Manual selections, masks, cloning, pixel retouching | Prompt, upload, wait for a cloud result | Natural-language request plus optional mask; AI reads the image and plans the edit |
 | Processing | Your computer | Vendor servers | **Your computer** (local GPU) |
-| Privacy | High | Images leave your device | **High**: images stay local unless you enable remote access |
+| Privacy | Depends on the tool and setup | Images are sent to the service | **Processed on the PC by default**; phone access sends images to the PC |
 | Cost | License or subscription | Credits/subscription per generation | **No per-image fee**; only your electricity and hardware |
 | Preserving detail | Excellent with skill and time | Limited; faces, text, logos and layout often drift | Masks, denoise, structure/identity locks, reference images and VLM planning |
 | Regional control | Pixel-perfect by hand | Mostly prompt-only | **Mask, brush, eraser, tap region, protect area, outpainting** |
@@ -426,7 +431,7 @@ Source images, results, prompts, run history and reports stay on your machine. E
 | Speed | Fast for small edits, slow for large retouching | Seconds to a minute | GPU-dependent: roughly 1–3 minutes on Turbo with a 6 GB GPU; slower in Maximum mode |
 | Version control | PSD/layered files | Vendor-controlled, models change | **You keep code, models, workflows and data** |
 
-**In short:** traditional tools win on pixel control but require time and skill; cloud AI is easy but trades privacy, cost and stability. Echapic Art combines AI **language understanding** with traditional **regional control**, and keeps the whole pipeline **on your machine**.
+**In short:** traditional tools win on pixel control but require time and skill; cloud AI is easy but trades privacy, cost and stability. Echapic Art combines AI **language understanding** with traditional **regional control**, and processes images **on your PC** by default.
 
 ## 3. Main features
 
@@ -546,7 +551,7 @@ Full details and troubleshooting: [`docs/SETUP.md`](docs/SETUP.md).
 - NVIDIA GPU (tested on an RTX 3050 Laptop, 6 GB VRAM) with a CUDA 12.6-capable driver.
 - 16 GB RAM recommended; about 40–50 GB free disk.
 - Microsoft Edge or Chrome.
-- No Internet needed after the models are downloaded. Ollama is optional and only for VLM.
+- Once setup and model downloads are complete, editing directly on the PC does not require Internet access. Ollama is optional and only for VLM.
 
 ### 5.2 Clone the repository
 
@@ -662,7 +667,7 @@ Notes:
 - Do not enable Funnel; Echapic Art uses tailnet-only Serve.
 - The PC must stay awake and ComfyUI must be running.
 - Tailscale may use an encrypted relay when a direct connection is impossible. It is not an AI cloud, but it is still network infrastructure.
-- Do not share the URL outside your tailnet. Anyone who can open ComfyUI can read input/output and use your GPU.
+- Use tailnet access rules to grant access only to trusted users and devices. Anyone with access to ComfyUI may be able to read inputs, results and records or submit jobs that use your GPU.
 
 ### 6.3 Install as a phone app
 
@@ -714,14 +719,12 @@ $env:LCIM_VLM_THINKING = "0"
 
 ## 9. Data, privacy and security
 
-- **No cloud image API.** ComfyUI processes images on your machine.
-- Source images live in `ComfyUI_windows_portable/ComfyUI/input/`; results in `output/Qwen_Image_2.1/`.
-- UI settings live in browser `localStorage`.
-- Running jobs are kept in `localStorage` and restored through `/history`.
-- The run journal and issue reports live in `custom_nodes/local_mobile_editor/data/` (git-ignored).
-- The service worker **does not cache** private images, prompts or responses.
-- The public repository **does not contain**: models, the ComfyUI runtime, edited images, personal history, machine logs, Tailscale installers or account data.
-- With Tailscale, only devices in your tailnet can connect. Do not enable Funnel or port-forward.
+- **Offline editing on the PC:** the initial runtime and model downloads require Internet access. After setup, ComfyUI processes edits on the PC; if VLM (vision-language model) features are enabled, use Ollama with a model already downloaded on the same PC.
+- **Phone access:** the phone sends images and requests over Tailscale Serve and receives results from the PC for display. The PC saves results locally; downloading a result to the phone creates a copy there. Restrict access in the tailnet, and do not enable Funnel or forward router ports.
+- **PC files:** under `ComfyUI_windows_portable/ComfyUI/` in the default setup, uploads go in `input/`, results in `output/Qwen_Image_2.1/`, and the journal and reports in `custom_nodes/local_mobile_editor/data/`. Records can include prompts and image references. These data directories are not tracked in Git.
+- **Browser data:** preferences and job-recovery information live in `localStorage`. Tab state, which can include prompts and uploaded image or result references, lives in `sessionStorage`. The service worker does not cache images, prompts or responses.
+- **Remote VLM:** the default endpoint is on the PC. If you enable VLM features and point `LCIM_VLM_BASE_URL` at a different server, images and prompts may be sent to that server.
+- See the [security policy](SECURITY.md) to report vulnerabilities privately. Do not attach real user data.
 
 ## 10. Repository layout
 
@@ -729,7 +732,9 @@ $env:LCIM_VLM_THINKING = "0"
 Echapic Art/
 ├─ README.md                     Bilingual overview
 ├─ CHANGELOG.md                  Release history
+├─ SECURITY.md                   Security reporting policy
 ├─ docs/
+│  ├─ index.html                 Static landing page for public documentation
 │  ├─ SETUP.md                   Detailed setup, connection and troubleshooting
 │  ├─ FEATURES.md                Feature and settings reference
 │  ├─ UI.md                      Interface tour with screenshots
@@ -762,13 +767,13 @@ Echapic Art/
 - **AI cannot guarantee pixel-identical preservation**; always compare Before/After and review the result.
 - Not every GPU, driver, phone and browser has been tested.
 
-## 12. Version 1.0.0
+## 12. Version 1.0.1
 
-- **Version:** 1.0.0
-- **First public release:** 2026-12-04 (12/4/2026)
-- **Status:** first public release; code, documentation, workflows and UI tests included.
+- **Version:** 1.0.1
+- **Release date:** 2026-12-06
+- **Status:** second public release; adds the quick paint toolbar, undo/redo outside Tools, the compact M/D/A mode badge and security documentation.
 - **Tested on:** Windows 11, Intel i5-12450H, RTX 3050 Laptop 6 GB, 16 GB RAM, ComfyUI 0.45.0, Edge.
-- **Contributions:** open an issue with logs, non-private screenshots and reproduction steps.
+- **Regular bug reports:** open an issue with steps and synthetic examples; share only log excerpts with private details removed. Report vulnerabilities through the [security policy](SECURITY.md).
 
 See [`CHANGELOG.md`](CHANGELOG.md).
 

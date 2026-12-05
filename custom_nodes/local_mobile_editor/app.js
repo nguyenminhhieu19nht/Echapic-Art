@@ -686,6 +686,11 @@ function applyPreferences() {
         if (!element.dataset.vi) element.dataset.vi = node.textContent;
         node.textContent = language === "en" ? element.dataset.en : element.dataset.vi;
     });
+    document.querySelectorAll("[data-label-en]").forEach(element => {
+        element.dataset.labelVi ||= element.getAttribute("aria-label");
+        element.title = text(element.dataset.labelVi, element.dataset.labelEn);
+        element.setAttribute("aria-label", element.title);
+    });
     document.querySelectorAll("[data-placeholder-en]").forEach(element => {
         if (!element.dataset.placeholderVi) element.dataset.placeholderVi = element.placeholder;
         element.placeholder = language === "en" ? element.dataset.placeholderEn : element.dataset.placeholderVi;
@@ -1065,7 +1070,8 @@ function newTab() {
         outpaint: false, outpaintRatio: settings.outpaint, denoise: settings.denoise, structure: false, subject: false,
         vlmStrength: false, bgReplace: false, bgPrompt: "", protect: false,
         vlmRoles: settings.vlmRoles !== false,
-        maskCanvas: null, maskCount: 0, maskHistory: [], maskView: null,
+        maskCanvas: null, maskCount: 0, maskHistory: [], maskRedo: [], maskView: null,
+        maskTool: "move", maskQuickTools: false,
         editMode: habit("editMode", settings.editMode || "manual"),
         toolsHidden: Boolean(habit("toolsHidden", false)),
         progressHidden: Boolean(habit("progressHidden", false)),
@@ -1083,7 +1089,7 @@ function savedImages(images) {
 
 function save() {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ selectedId, nextNumber, tabs: tabs.map(tab => ({
-        ...tab, maskCanvas: undefined, maskHistory: undefined, traceFallback: undefined, overlay: undefined, edgeMap: undefined,
+        ...tab, maskCanvas: undefined, maskHistory: undefined, maskRedo: undefined, traceFallback: undefined, overlay: undefined, edgeMap: undefined,
         images: savedImages(tab.images), extraGroups: tab.extraGroups.map(group => ({
             ...group, images: savedImages(group.images),
         })),
@@ -1105,7 +1111,7 @@ function restore() {
                 nextRound: Math.min(tab.nextRound || 0, ...(tab.sequenceJobs || []).filter(job => !job.id).map(job => job.index)),
                 busy: Boolean(tab.jobId || tab.sequenceJobs?.length ||
                     (tab.mode === "sequence" && tab.nextRound < tab.totalRounds)),
-                maskCanvas: null, maskHistory: [], maskView: null,
+                maskCanvas: null, maskHistory: [], maskRedo: [], maskView: null,
                 speed: tab.speed || (tab.quality === false ? "fast" : "balanced"),
                 outpaint: Boolean(tab.outpaint), denoise: tab.denoise || settings.denoise,
             }));
@@ -1432,9 +1438,44 @@ function renderGroups() {
 /* ---------- Mask editor ---------- */
 const MASK_MAX_SIDE = 1400;
 const maskPointer = {
-    active: false, x: 0, y: 0, tool: "brush", lastX: 0, lastY: 0,
+    active: false, x: 0, y: 0, tool: "move", lastX: 0, lastY: 0,
     pointers: new Map(), pinch: null, panning: null, lastTap: 0, lastTapX: 0, lastTapY: 0,
 };
+
+const MASK_TOOL_LABELS = { brush: ["Cọ", "Brush"], erase: ["Tẩy", "Eraser"], tap: ["Chạm vùng", "Tap region"], move: ["Bàn tay", "Hand"] };
+
+function applyMaskToolUI() {
+    const tab = selected();
+    const tool = maskPointer.tool || "move";
+    const canvas = $("#mask-canvas");
+    document.querySelectorAll("[data-mask-tool]").forEach(button => {
+        const on = button.dataset.maskTool === tool;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
+    });
+    // The compact toolbar only appears after Brush is picked in Tools; Hand has its icon there too.
+    $("#mask-quick-tools").hidden = !tab?.maskQuickTools;
+    if (canvas) canvas.style.cursor = tool === "move" ? "grab" : tool === "tap" ? "pointer" : "crosshair";
+    const [vi, en] = MASK_TOOL_LABELS[tool] || MASK_TOOL_LABELS.move;
+    const toolsButton = $("#tools-open");
+    if (toolsButton) {
+        toolsButton.title = text(`Công cụ: ${vi}`, `Tools: ${en}`);
+        toolsButton.dataset.tool = tool;
+    }
+}
+
+function selectMaskTool(tool, options = {}) {
+    const tab = selected();
+    maskPointer.tool = tool;
+    if (tab) {
+        if (options.reveal) tab.maskQuickTools = true;
+        tab.maskTool = tool;
+        save();
+    }
+    applyMaskToolUI();
+    renderMaskSummary();
+    if (tool === "move" && options.hint) toast(text("Kéo một ngón để di chuyển ảnh đang phóng to.", "Drag with one finger to pan the zoomed image."));
+}
 
 function maskSources(tab) {
     return tab.images.length ? tab.images : [];
@@ -1470,6 +1511,7 @@ async function ensureMaskCanvas(tab) {
         tab.maskSourceBitmap = bitmap;
         tab.maskCount = 0;
         tab.maskHistory = [];
+        tab.maskRedo = [];
     } catch {
         tab.maskCanvas = null;
     }
@@ -1626,8 +1668,23 @@ function maskPoint(event) {
 function pushMaskHistory(tab) {
     if (!tab.maskCanvas) return;
     const canvas = tab.maskCanvas;
-    tab.maskHistory.push(canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height));
+    tab.maskHistory.push({
+        image: canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height),
+        count: tab.maskCount || 0,
+    });
     if (tab.maskHistory.length > 8) tab.maskHistory.shift();
+    tab.maskRedo = [];
+}
+
+function applyMaskSnapshot(tab, image, count) {
+    tab.maskCanvas.getContext("2d").putImageData(image, 0, 0);
+    tab.maskCount = Math.max(0, count);
+    tab.maskRevision = (tab.maskRevision || 0) + 1;
+    invalidateMaskOverlay(tab);
+    paintMaskView();
+    renderMaskSummary();
+    updateMaskWarning(tab);
+    save();
 }
 
 function strokeMask(point, previous, erase) {
@@ -1707,17 +1764,29 @@ function floodMask(point) {
     updateMaskWarning(tab);
 }
 
+function maskSnapshot(tab) {
+    const canvas = tab.maskCanvas;
+    return { image: canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height), count: tab.maskCount || 0 };
+}
+
 function undoMask() {
     const tab = selected();
     if (!tab?.maskHistory?.length) return;
-    const imageData = tab.maskHistory.pop();
-    tab.maskCanvas.getContext("2d").putImageData(imageData, 0, 0);
-    tab.maskCount = Math.max(0, tab.maskCount - 1);
-    tab.maskRevision = (tab.maskRevision || 0) + 1;
-    invalidateMaskOverlay(tab);
-    paintMaskView();
-    renderMaskSummary();
-    updateMaskWarning(tab);
+    const snapshot = tab.maskHistory.pop();
+    tab.maskRedo = tab.maskRedo || [];
+    tab.maskRedo.push(maskSnapshot(tab));
+    if (tab.maskRedo.length > 8) tab.maskRedo.shift();
+    applyMaskSnapshot(tab, snapshot.image, snapshot.count);
+}
+
+function redoMask() {
+    const tab = selected();
+    if (!tab?.maskRedo?.length) return;
+    const snapshot = tab.maskRedo.pop();
+    tab.maskHistory = tab.maskHistory || [];
+    tab.maskHistory.push(maskSnapshot(tab));
+    if (tab.maskHistory.length > 8) tab.maskHistory.shift();
+    applyMaskSnapshot(tab, snapshot.image, snapshot.count);
 }
 
 function clearMask() {
@@ -1731,27 +1800,45 @@ function clearMask() {
     paintMaskView();
     renderMaskSummary();
     updateMaskWarning(tab);
+    save();
 }
 
 function adjustMaskedRegion(direction) {
     const tab = selected();
     if (!tab?.maskCanvas) return;
-    const radius = Math.max(1, Math.round(2 * tab.maskCanvas.width /
-        Math.max(1, $("#mask-image").getBoundingClientRect().width)));
+    if (!maskDirty(tab)) {
+        toast(text("Hãy tô một vùng trước khi co hoặc giãn.", "Paint a region before shrinking or expanding it."));
+        return;
+    }
+    const width = tab.maskCanvas.width;
+    const height = tab.maskCanvas.height;
+    const display = $("#mask-image").getBoundingClientRect().width;
+    // 2 screen pixels, converted to mask pixels; at least 1 so the button always does something.
+    const radius = Math.max(1, Math.round(2 * width / (display > 32 ? display : width)));
     const offsets = [[-radius, 0], [radius, 0], [0, -radius], [0, radius],
         [-radius, -radius], [radius, -radius], [-radius, radius], [radius, radius]];
     const temp = document.createElement("canvas");
-    temp.width = tab.maskCanvas.width;
-    temp.height = tab.maskCanvas.height;
-    const context = temp.getContext("2d");
+    temp.width = width;
+    temp.height = height;
+    const context = temp.getContext("2d", { willReadFrequently: true });
     context.drawImage(tab.maskCanvas, 0, 0);
     context.globalCompositeOperation = direction < 0 ? "destination-in" : "source-over";
     for (const [dx, dy] of offsets) context.drawImage(tab.maskCanvas, dx, dy);
+    context.globalCompositeOperation = "source-over";
+    // Rebuild the counters from the pixels so undo/redo and empty-mask checks stay correct.
+    const alpha = context.getImageData(0, 0, width, height).data;
+    let painted = 0;
+    const step = Math.max(1, Math.floor(Math.sqrt(width * height / 250000)));
+    for (let y = 0; y < height; y += step) {
+        for (let x = 0; x < width; x += step) {
+            if (alpha[(y * width + x) * 4 + 3] > 32) painted++;
+        }
+    }
     pushMaskHistory(tab);
     const target = tab.maskCanvas.getContext("2d");
-    target.clearRect(0, 0, tab.maskCanvas.width, tab.maskCanvas.height);
+    target.clearRect(0, 0, width, height);
     target.drawImage(temp, 0, 0);
-    tab.maskCount = Math.max(1, tab.maskCount);
+    tab.maskCount = painted ? painted * step * step : 0;
     tab.maskRevision = (tab.maskRevision || 0) + 1;
     invalidateMaskOverlay(tab);
     paintMaskView();
@@ -1873,7 +1960,7 @@ function renderMaskSummary() {
         ? text(`Mở rộng ${tab.outpaintRatio === "auto" ? "tự động" : tab.outpaintRatio}`, `Extend ${tab.outpaintRatio === "auto" ? "auto" : tab.outpaintRatio}`)
         : tab.protect && maskDirty(tab) ? text("Bảo vệ vùng tô", "Protected area")
             : maskDirty(tab) ? text("Đã tô vùng", "Region painted") : "";
-    const toolName = { brush: text("Cọ", "Brush"), erase: text("Tẩy", "Eraser"), tap: text("Chạm vùng", "Tap region"), move: text("Bàn tay", "Hand") }[maskPointer.tool] || text("Cọ", "Brush");
+    const toolName = text(...(MASK_TOOL_LABELS[maskPointer.tool] || MASK_TOOL_LABELS.move));
     $("#tools-summary").textContent = `${toolName} · ${settings.brush} px${tab.protect ? text(" · bảo vệ", " · protect") : ""}`;
     $("#strength-summary").textContent = `${tab.denoise}%${tab.vlmStrength ? " · VLM" : ""}`;
     $("#framing-summary").textContent = tab.outpaint
@@ -1882,8 +1969,10 @@ function renderMaskSummary() {
     $("#background-summary").textContent = tab.bgReplace ? text("Đã bật", "On") : text("Giữ nền", "Off");
     $("#mask-clear").disabled = !maskDirty(tab);
     $("#mask-undo").disabled = !tab.maskHistory?.length;
+    $("#mask-redo").disabled = !tab.maskRedo?.length;
     $("#mask-shrink").disabled = !maskDirty(tab);
     $("#mask-grow").disabled = !maskDirty(tab);
+    applyMaskToolUI();
     $("#mask-protect").checked = Boolean(tab.protect);
     $("#outpaint-enable").checked = Boolean(tab.outpaint);
     $("#outpaint-ratio").value = tab.outpaintRatio || "auto";
@@ -1915,6 +2004,7 @@ function renderMask() {
     $("#mask-offset-size").value = settings.offsetSize || 34;
     $("#mask-offset-number").value = settings.offsetSize || 34;
     $("#mask-snap").checked = settings.maskSnap !== false;
+    maskPointer.tool = tab.maskTool || "move";
     $("#mask-shrink").disabled = !maskDirty(tab);
     $("#mask-grow").disabled = !maskDirty(tab);
     if (!maskDirty(tab) || tab.outpaint) $("#mask-warning").hidden = true;
@@ -1935,14 +2025,10 @@ function bindMask() {
     const viewport = $("#mask-viewport");
     const image = $("#mask-image");
     document.querySelectorAll("[data-mask-tool]").forEach(button => button.addEventListener("click", () => {
-        document.querySelectorAll("[data-mask-tool]").forEach(item => {
-            item.classList.toggle("active", item === button);
-            item.setAttribute("aria-pressed", String(item === button));
-        });
-        maskPointer.tool = button.dataset.maskTool;
-        canvas.style.cursor = maskPointer.tool === "move" ? "grab" : maskPointer.tool === "tap" ? "pointer" : "crosshair";
-        renderMaskSummary();
-        if (maskPointer.tool === "move") toast(text("Kéo một ngón để di chuyển ảnh đang phóng to.", "Drag with one finger to pan the zoomed image."));
+        const tool = button.dataset.maskTool;
+        // Picking a paint tool in the Tools sheet reveals the quick Brush/Eraser/Hand row above the canvas.
+        selectMaskTool(tool, { reveal: tool === "brush" || tool === "erase", hint: true });
+        if (tool === "brush" || tool === "erase") $("#tools-dialog").open && $("#tools-dialog").close();
     }));
     const bindRangeNumber = (rangeId, numberId, read, write, min, max, immediate = true) => {
         const range = $(rangeId);
@@ -1986,6 +2072,7 @@ function bindMask() {
         save();
     });
     $("#mask-undo").addEventListener("click", undoMask);
+    $("#mask-redo").addEventListener("click", redoMask);
     $("#mask-clear").addEventListener("click", clearMask);
     $("#outpaint-enable").addEventListener("change", event => {
         const tab = selected();
@@ -3630,7 +3717,7 @@ async function scheduleSequence(tab, analysis = null) {
             save();
             try {
                 const single = { ...newTabFields(tab), id: `${tab.id}-${index}`, images: [tab.images[index]],
-                    maskCanvas: null, maskHistory: [], maskCount: 0, outpaint: false,
+                    maskCanvas: null, maskHistory: [], maskRedo: [], maskCount: 0, outpaint: false,
                     prompt: tab.batchPrompt, avoid: tab.batchAvoid, resolution: tab.batchResolution };
                 const prepared = await prepareImage(single);
                 const graph = await buildGraph(single, [tab.images[index]], [], tab.batchSeed, prepared);
@@ -4344,10 +4431,26 @@ function habit(key, fallback) {
     const last = values.at(-1);
     return values.filter(value => value === last).length >= 3 ? last : fallback;
 }
+const EDIT_MODE_INFO = {
+    manual: { letter: "M", vi: "Thủ công", en: "Manual" },
+    direct: { letter: "D", vi: "Trực tiếp", en: "Direct" },
+    auto: { letter: "A", vi: "Tự động", en: "Automatic" },
+};
+function renderEditMode(tab) {
+    const mode = tab.editMode || "manual";
+    const info = EDIT_MODE_INFO[mode] || EDIT_MODE_INFO.manual;
+    const badge = $("#edit-mode");
+    badge.dataset.mode = mode;
+    badge.textContent = info.letter;
+    badge.disabled = tab.busy;
+    badge.title = text(`Chế độ ${info.vi}`, `${info.en} mode`);
+    badge.setAttribute("aria-label", text(`Chế độ chỉnh sửa: ${info.vi}`, `Editing mode: ${info.en}`));
+    document.querySelectorAll("[data-edit-choice]").forEach(button =>
+        button.setAttribute("aria-pressed", String(button.dataset.editChoice === mode)));
+}
 function renderUpgrade(tab) {
     document.body.dataset.editMode = tab.editMode || "manual";
-    $("#edit-mode").value = document.body.dataset.editMode;
-    $("#edit-mode").disabled = tab.busy;
+    renderEditMode(tab);
     $("#tools-content").hidden = Boolean(tab.toolsHidden);
     $("#tools-toggle").setAttribute("aria-expanded", String(!tab.toolsHidden));
     $("#tools-toggle").textContent = tab.toolsHidden ? text("Mở công cụ", "Show tools") : text("Thu gọn", "Collapse");
@@ -4413,10 +4516,10 @@ function showReportGroup() {
     }
 }
 function bindUpgrade() {
-    $("#edit-mode").addEventListener("change", event => {
+    const chooseEditMode = mode => {
         const tab = selected();
-        if (tab.busy) return;
-        tab.editMode = event.target.value;
+        if (!tab || tab.busy || !EDIT_MODE_INFO[mode]) return;
+        tab.editMode = mode;
         settings.editMode = tab.editMode;
         saveSettings();
         recordHabit("editMode", tab.editMode);
@@ -4424,7 +4527,14 @@ function bindUpgrade() {
         if (note && tab.editMode !== "auto") note.hidden = true;
         cancelForecast();
         save(); render(); scheduleForecast();
-    });
+    };
+    bindSheet("#edit-mode-dialog", "#edit-mode", ["#edit-mode-close"]);
+    document.querySelectorAll("[data-edit-choice]").forEach(button =>
+        button.addEventListener("click", () => {
+            chooseEditMode(button.dataset.editChoice);
+            const dialog = $("#edit-mode-dialog");
+            if (dialog.open) dialog.close();
+        }));
     for (const [selector, key] of [["#tools-toggle", "toolsHidden"], ["#progress-toggle", "progressHidden"]]) {
         $(selector).addEventListener("click", () => {
             const tab = selected();
@@ -4447,6 +4557,20 @@ function bindUpgrade() {
             : text("VLM 3 vai tắt: Qwen chỉ nhận prompt và yêu cầu của bạn. Dự đoán kết quả vẫn chạy.", "VLM roles off: Qwen gets only your prompt and requirements. The forecast still runs."));
     });
     $("#quality-review").addEventListener("click", () => reviewResult(selected()));
+    document.addEventListener("keydown", event => {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+        const target = event.target;
+        if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+        if ($("#mask-section")?.hidden || getComputedStyle($("#mask-section")).display === "none") return;
+        const key = event.key.toLowerCase();
+        if (key === "z" && !event.shiftKey) {
+            event.preventDefault();
+            undoMask();
+        } else if (key === "y" || (key === "z" && event.shiftKey)) {
+            event.preventDefault();
+            redoMask();
+        }
+    });
     $("#report-open").addEventListener("click", () => {
         const { id, name, result } = selected();
         if (!result) return;

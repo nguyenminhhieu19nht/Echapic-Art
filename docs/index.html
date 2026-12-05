@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echapic Art — Local AI photo editor for Windows</title>
+  <meta name="description" content="Echapic Art is a private local AI photo editor for Windows. ComfyUI + Qwen Image 2.1 run on your own PC, editing works offline after setup, and an optional phone connection only sends requests to your PC.">
+  <meta name="keywords" content="local AI photo editor, private image editor, offline image editing, ComfyUI, Qwen Image, no cloud photo editor, self-hosted AI editor, Windows photo editor, Vietnamese">
+  <link rel="canonical" href="https://nguyenminhhieu19nht.github.io/Echapic-Art/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="vi_VN">
+  <meta property="og:url" content="https://nguyenminhhieu19nht.github.io/Echapic-Art/">
+  <meta property="og:title" content="Echapic Art — Private local AI photo editor for Windows">
+  <meta property="og:description" content="Edit photos on your own Windows PC with ComfyUI and Qwen Image 2.1. Offline after setup. Optional phone access sends requests to your PC, not to a cloud service.">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Echapic Art — Private local AI photo editor">
+  <meta name="twitter:description" content="Local-first AI photo editing on Windows. Your images stay on your machine; a phone only sends requests to your PC.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Echapic Art",
+    "description": "Private local AI photo editor for Windows. Runs ComfyUI and Qwen Image 2.1 on the user's PC; a phone can send edit requests to that PC. Editing works offline after setup.",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Windows 10, Windows 11",
+    "url": "https://github.com/nguyenminhhieu19nht/Echapic-Art",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "license": "https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/LICENSE",
+    "featureList": [
+      "Local image editing on the user's own PC",
+      "Offline editing after setup",
+      "Mask, inpaint and outpainting",
+      "Optional private phone access over Tailscale",
+      "No cloud image API by default"
+    ]
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Does Echapic Art upload photos to a cloud server?",
+        "acceptedAnswer": { "@type": "Answer", "text": "No by default. The editor and the image model run on the user's Windows PC. If the optional phone access is used, the phone sends requests and selected images to that same PC over a private Tailscale connection, and the PC stores the results locally." }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I edit photos offline?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Yes. The first install and model download need Internet access. After that, editing on the PC works offline." }
+      },
+      {
+        "@type": "Question",
+        "name": "Does the AI run on the phone?",
+        "acceptedAnswer": { "@type": "Answer", "text": "No. The phone only sends the request to the PC. The PC runs Qwen Image 2.1 and ComfyUI, then returns the result and keeps it locally." }
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root { color-scheme: light dark; font: 1rem/1.6 system-ui, sans-serif; }
+    body { margin: 0 auto; max-width: 46rem; padding: 1.5rem; }
+    h1, h2 { line-height: 1.2; }
+    section { margin-block: 2.5rem; }
+    footer { border-top: 1px solid; padding-top: 1rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Echapic Art</h1>
+    <nav aria-label="Language"><a href="#en">English</a> · <a href="#vi" lang="vi">Tiếng Việt</a></nav>
+  </header>
+  <main>
+    <section id="en" aria-labelledby="en-title">
+      <h2 id="en-title">Local AI photo editor for Windows</h2>
+      <p><strong>Private by architecture.</strong> Most AI editors ask you to upload a photo to their servers. Echapic Art keeps the model and the image on your PC: no cloud account, no per-image credit, and no third-party image API in the default setup.</p>
+      <ul>
+        <li><strong>On your PC:</strong> the editor, ComfyUI and Qwen Image 2.1 run locally on a compatible NVIDIA GPU.</li>
+        <li><strong>Offline after setup:</strong> the first install and model download need Internet; day-to-day editing does not.</li>
+        <li><strong>Phone access, still local:</strong> the phone sends a request and the selected image to your PC over a private Tailscale link. The PC does the work and stores the result. The model does <em>not</em> run on the phone.</li>
+      </ul>
+      <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Setup guide</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Features</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Interface tour</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Security</a></p>
+    </section>
+    <section id="vi" lang="vi" aria-labelledby="vi-title">
+      <h2 id="vi-title">Trình chỉnh sửa ảnh AI riêng tư, chạy cục bộ trên Windows</h2>
+      <p><strong>Riêng tư từ kiến trúc.</strong> Phần lớn trình chỉnh sửa AI bắt bạn tải ảnh lên máy chủ của họ. Echapic Art giữ model và ảnh trên chính máy tính của bạn: không tài khoản cloud, không credit theo lượt, và mặc định không gọi API tạo ảnh của bên thứ ba.</p>
+      <ul>
+        <li><strong>Trên PC của bạn:</strong> giao diện, ComfyUI và Qwen Image 2.1 chạy cục bộ trên GPU NVIDIA tương thích.</li>
+        <li><strong>Ngoại tuyến sau khi cài:</strong> lần cài đặt và tải model đầu tiên cần Internet; chỉnh ảnh hằng ngày thì không.</li>
+        <li><strong>Truy cập từ điện thoại vẫn là cục bộ:</strong> điện thoại gửi yêu cầu và ảnh đã chọn đến PC qua Tailscale riêng. PC xử lý và lưu kết quả. Model <em>không</em> chạy trên điện thoại.</li>
+      </ul>
+      <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Hướng dẫn cài đặt</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Tính năng</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Giới thiệu giao diện</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Bảo mật</a></p>
+    </section>
+  </main>
+  <footer>
+    <p>This is a documentation page, not the editor. <span lang="vi">Đây là trang giới thiệu, không phải ứng dụng chỉnh ảnh.</span></p>
+    <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art">GitHub repository / Kho mã</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/releases">Releases / Bản phát hành</a></p>
+  </footer>
+</body>
+</html>

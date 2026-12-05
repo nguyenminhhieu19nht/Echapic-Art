@@ -1591,7 +1591,105 @@ body.tips-on .layout { padding-bottom: 110px; }
 }
 
 /* ---------- Upgrade: modes, collapsible panels, report and quality ---------- */
-#edit-mode { max-width: 100%; }
+.mode-row { display: flex; align-items: center; gap: 10px; }
+.mode-row-label { color: var(--muted); font-size: 12px; font-weight: 600; }
+#edit-mode.mode-badge {
+  width: 38px;
+  height: 38px;
+  max-width: none;
+  padding: 0;
+  flex: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 700 15px/1 var(--font-sans);
+  letter-spacing: 0;
+}
+#edit-mode.mode-badge:hover { border-color: var(--primary); }
+.mode-badge:disabled { opacity: .5; }
+#edit-mode.mode-badge[data-mode="manual"] { color: var(--primary); border-color: var(--primary); }
+#edit-mode.mode-badge[data-mode="auto"] { background: var(--primary-soft); }
+.edit-mode-options { gap: 10px; }
+.edit-mode-options > button {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  line-height: 1.45;
+}
+.edit-mode-options > button:hover { border-color: var(--primary); }
+.edit-mode-options > button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+.edit-mode-options .mode-letter {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--primary);
+  font: 700 14px/1 var(--font-sans);
+}
+.edit-mode-options > button[aria-pressed="true"] .mode-letter { background: var(--primary); color: var(--primary-contrast); }
+.edit-mode-options strong { display: block; font-size: 14px; }
+.edit-mode-options small { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
+
+/* Mask toolbar: quick tools and history live above the canvas, outside the sheet */
+.mask-toolbar { display: flex; align-items: center; gap: 8px; margin: 1px 0; }
+.mask-buttons { display: flex; align-items: center; gap: 4px; }
+.mask-buttons + .mask-buttons { margin-left: auto; }
+.mask-toolbar > .mask-buttons:last-child { margin-left: auto; }
+.mask-buttons[hidden] { display: none; }
+.cluster-icon.tool-icon { display: grid; place-items: center; }
+.cluster-icon.tool-icon .tool-svg {
+  grid-area: 1 / 1;
+  display: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#tools-open[data-tool="brush"] .tool-brush,
+#tools-open[data-tool="erase"] .tool-erase,
+#tools-open[data-tool="tap"] .tool-tap,
+#tools-open[data-tool="move"] .tool-hand { display: block; }
+.mask-buttons button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+}
+.mask-buttons button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mask-buttons button:hover { border-color: var(--primary); color: var(--text); }
+.mask-buttons button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.mask-buttons button:disabled { opacity: .38; cursor: default; }
+#mask-clear { color: var(--danger); }
+#mask-clear:not(:disabled):hover { border-color: var(--danger); }
 .manual-only { display: revert; }
 body[data-edit-mode="direct"] .manual-only,
 body[data-edit-mode="auto"] .manual-only { display: none !important; }

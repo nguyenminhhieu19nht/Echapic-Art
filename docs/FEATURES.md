@@ -58,9 +58,10 @@ Mẹo: ảnh tham chiếu nên cùng loại (màu, chất liệu, bố cục) v�
 | Cọ / Brush | Tô vùng muốn sửa |
 | Tẩy / Erase | Xóa nét đã tô |
 | Chạm vùng / Tap region | Lan vùng màu tương tự quanh điểm chạm (flood-fill; chưa phải SAM) |
-| Bàn tay / Hand | Kéo ảnh khi đang zoom |
-| Hoàn tác / Undo | Lùi nét tô |
-| Xóa mask / Clear | Xóa toàn bộ mask |
+| Bàn tay / Hand | Công cụ mặc định: kéo ảnh khi đang zoom |
+| Hoàn tác / Undo | Lùi nét tô (nút ngoài Công cụ, Ctrl+Z) |
+| Làm lại / Redo | Trả lại nét vừa hoàn tác (Ctrl+Y / Ctrl+Shift+Z) |
+| Xóa mask / Clear | Xóa toàn bộ mask (nút ngoài Công cụ) |
 | Cỡ cọ / Brush size | 6–160 px, có thanh kéo và ô nhập |
 | Bù con trỏ / Offset cursor | Vẽ lệch lên trên ngón tay 0–80 px |
 | Bám biên / Magnetic brush | Hút nét về biên màu/vật thể gần nhất |
@@ -287,7 +288,7 @@ Theme JSON mẫu:
 
 - Three modes: Manual, Direct, Automatic.
 - Two layouts: separate edits per image, or combine multiple images in one job.
-- Mask tools: brush, eraser, tap region, hand, undo, clear, cursor offset, magnetic edge, shrink/expand, protect area.
+- Mask tools: brush, eraser, tap region, hand (default), undo/redo outside Tools, clear, cursor offset, magnetic edge, shrink/expand, protect area.
 - Strength: denoise 20–100%, structure lock, identity lock, VLM-chosen strength.
 - Framing: outpainting to auto/16:9/9:16/1:1/4:3/3:4/3:2/2:3.
 - Background: prompt-based replacement.

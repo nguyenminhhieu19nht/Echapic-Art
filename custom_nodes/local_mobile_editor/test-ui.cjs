@@ -169,6 +169,23 @@ async function main() {
         await waitFor("document.querySelectorAll('#image-list .image-item').length === 1");
         await waitFor("document.querySelector('#mask-image').complete");
 
+        const initialTool = await evaluate(`({
+          quick: document.querySelector('#mask-quick-tools').hidden,
+          tool: document.querySelector('#tools-open').dataset.tool })`);
+        assert(initialTool.quick === true, "quick brush/eraser row should stay hidden until Brush is picked");
+        assert(initialTool.tool === "move", `default tool is not Hand: ${initialTool.tool}`);
+        await click("#tools-open");
+        await waitFor("document.querySelector('#tools-dialog').open");
+        const toolsShot = await send("Page.captureScreenshot", { format: "png" });
+        fs.writeFileSync(path.join(OUTPUT, "tools-393.png"), Buffer.from(toolsShot.data, "base64"));
+        await click('#tools-dialog [data-mask-tool="brush"]');
+        assert(!(await evaluate("document.querySelector('#tools-dialog').open")), "picking Brush did not close the Tools sheet");
+        const revealed = await evaluate(`({
+          quick: document.querySelector('#mask-quick-tools').hidden,
+          tool: document.querySelector('#tools-open').dataset.tool })`);
+        assert(revealed.quick === false, "quick Brush/Eraser/Hand row did not appear");
+        assert(revealed.tool === "brush", "picking Brush did not set the tool");
+
         const painted = await evaluate(`(async () => {
           const canvas = document.querySelector('#mask-canvas');
           const rect = canvas.getBoundingClientRect();
@@ -188,6 +205,32 @@ async function main() {
         assert(maskLayout.natural > 0 && maskLayout.w > 80 && maskLayout.h > 60, `mask layout collapsed: ${JSON.stringify(maskLayout)}`);
         await evaluate("document.querySelector('#mask-section').scrollIntoView({ block: 'start' })");
         await sleep(300);
+
+        const maskPixels = () => evaluate(`(() => {
+          const canvas = document.querySelector('#mask-canvas');
+          const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+          let count = 0;
+          for (let i = 3; i < data.length; i += 4) if (data[i] > 32) count++;
+          return count;
+        })()`);
+        const paintedPixels = await maskPixels();
+        assert(paintedPixels > 50, `mask was not painted: ${paintedPixels}`);
+        assert(!(await evaluate("document.querySelector('#mask-shrink').disabled")), "Shrink button stayed disabled with a mask");
+        await click("#mask-shrink");
+        await sleep(200);
+        const shrunkPixels = await maskPixels();
+        assert(shrunkPixels > 0 && shrunkPixels < paintedPixels, `Shrink did not reduce the mask: ${paintedPixels} -> ${shrunkPixels}`);
+        await click("#mask-grow");
+        await sleep(200);
+        const grownPixels = await maskPixels();
+        assert(grownPixels > shrunkPixels, `Expand did not grow the mask: ${shrunkPixels} -> ${grownPixels}`);
+        await click("#mask-undo");
+        await sleep(150);
+        assert((await maskPixels()) < grownPixels, "Undo did not restore the pre-expand mask");
+        await click("#mask-redo");
+        await sleep(150);
+        assert((await maskPixels()) >= grownPixels, "Redo did not restore the expanded mask");
+
         const maskShot = await send("Page.captureScreenshot", { format: "png" });
         fs.writeFileSync(path.join(OUTPUT, "ui-mask-393.png"), Buffer.from(maskShot.data, "base64"));
 
@@ -284,10 +327,16 @@ async function main() {
         await waitFor("window.__reports && window.__reports.length === 1", 8000, "report saved");
         assert((await evaluate("window.__reports[0].categories.length")) >= 1, "report categories missing");
 
-        await setValue("#edit-mode", "direct");
+        await click("#edit-mode");
+        await waitFor("document.querySelector('#edit-mode-dialog').open");
+        await click('[data-edit-choice="direct"]');
+        assert((await evaluate("document.querySelector('#edit-mode').textContent")) === "D", "mode badge did not switch to D");
         assert((await evaluate("getComputedStyle(document.querySelector('#mask-section')).display")) === "none", "direct mode did not hide the mask tools");
         assert((await evaluate("getComputedStyle(document.querySelector('#forecast-card')).display")) === "none", "direct mode did not hide the forecast");
-        await setValue("#edit-mode", "manual");
+        await click("#edit-mode");
+        await waitFor("document.querySelector('#edit-mode-dialog').open");
+        await click('[data-edit-choice="manual"]');
+        assert((await evaluate("document.querySelector('#edit-mode').textContent")) === "M", "mode badge did not switch back to M");
         assert((await evaluate("getComputedStyle(document.querySelector('#mask-section')).display")) !== "none", "manual mode did not restore the mask tools");
 
         await setValue("#export-format", "jpg");

@@ -28,7 +28,7 @@
   <main class="layout">
     <form id="editor" class="editor">
       <section class="section">
-        <label class="select-row"><span data-en="Editing mode">Chế độ chỉnh sửa</span><select id="edit-mode"><option value="manual" data-en="Manual">Thủ công</option><option value="direct" data-en="Direct · no VLM">Trực tiếp · không VLM</option><option value="auto" data-en="Automatic · VLM picks settings">Tự động · VLM chọn thông số</option></select></label>
+        <div class="mode-row"><span class="mode-row-label" data-en="Editing mode">Chế độ chỉnh sửa</span><button type="button" class="mode-badge" id="edit-mode" aria-haspopup="dialog" aria-controls="edit-mode-dialog" aria-expanded="false" aria-label="Chế độ chỉnh sửa: Thủ công" title="Chế độ chỉnh sửa: Thủ công">M</button></div>
         <div class="manual-only">
         <div class="mode-switch" role="group" aria-label="Cách xử lý ảnh">
           <button type="button" class="mode-option active" data-mode="sequence" aria-pressed="true" data-en="Separate edits">Xử lý theo lượt</button>
@@ -57,8 +57,8 @@
         <p class="field-hint" id="mask-intro" data-en="Paint the area to remove or redraw. Tap to select a matching colour region; the rest stays untouched.">Tô lên vùng muốn xóa hoặc vẽ lại. Chạm để chọn nhanh một mảng màu; giữ nguyên phần còn lại.</p>
 
         <div class="cluster-grid" role="toolbar" aria-label="Nhóm công cụ vùng chọn">
-          <button type="button" class="cluster-button" id="tools-open" aria-haspopup="dialog" aria-controls="tools-dialog" aria-expanded="false">
-            <span class="cluster-icon" aria-hidden="true">✎</span>
+          <button type="button" class="cluster-button" id="tools-open" data-tool="move" aria-haspopup="dialog" aria-controls="tools-dialog" aria-expanded="false">
+            <span class="cluster-icon tool-icon" aria-hidden="true"><svg class="tool-svg tool-hand" viewBox="0 0 24 24"><path d="M7 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v5a7 7 0 0 1-7 7h-1a5 5 0 0 1-4-2l-4-5a1.5 1.5 0 0 1 2-2l2 2"/></svg><svg class="tool-svg tool-brush" viewBox="0 0 24 24"><path d="m10 14 8-9a2 2 0 0 1 3 3l-9 8M4 20c2 0 1-5 4-5a3 3 0 1 1 0 6H3z"/></svg><svg class="tool-svg tool-erase" viewBox="0 0 24 24"><path d="m7 19-4-4a2 2 0 0 1 0-3L12 3a2 2 0 0 1 3 0l6 6a2 2 0 0 1 0 3l-7 7H7zm0-11 11 11m-4 0h8"/></svg><svg class="tool-svg tool-tap" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0-0-18 9 9 0 0 0 0 18zM12 3v2m0 14v2M3 12h2m14 0h2"/><circle cx="12" cy="12" r="2.5"/></svg></span>
             <span class="cluster-copy"><strong data-en="Tools">Công cụ</strong><small id="tools-summary">Cọ · 40 px</small></span>
             <span class="cluster-chevron" aria-hidden="true">⌄</span>
           </button>
@@ -79,6 +79,18 @@
           </button>
         </div>
 
+        <div class="mask-toolbar">
+          <div class="mask-buttons" id="mask-quick-tools" role="group" aria-label="Công cụ vẽ nhanh" hidden>
+            <button type="button" data-mask-tool="brush" aria-pressed="false" aria-label="Cọ" data-label-en="Brush"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 14 8-9a2 2 0 0 1 3 3l-9 8M4 20c2 0 1-5 4-5a3 3 0 1 1 0 6H3z"/></svg></button>
+            <button type="button" data-mask-tool="erase" aria-pressed="false" aria-label="Tẩy" data-label-en="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 19-4-4a2 2 0 0 1 0-3L12 3a2 2 0 0 1 3 0l6 6a2 2 0 0 1 0 3l-7 7H7zm0-11 11 11m-4 0h8"/></svg></button>
+            <button type="button" data-mask-tool="move" aria-pressed="true" aria-label="Bàn tay" data-label-en="Hand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v5a7 7 0 0 1-7 7h-1a5 5 0 0 1-4-2l-4-5a1.5 1.5 0 0 1 2-2l2 2"/></svg></button>
+          </div>
+          <div class="mask-buttons" role="group" aria-label="Lịch sử mask">
+            <button type="button" id="mask-undo" aria-label="Hoàn tác (Ctrl+Z)" data-label-en="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z" disabled>↶</button>
+            <button type="button" id="mask-redo" aria-label="Làm lại (Ctrl+Y)" data-label-en="Redo (Ctrl+Y)" aria-keyshortcuts="Control+Y Meta+Y Control+Shift+Z Meta+Shift+Z" disabled>↷</button>
+            <button type="button" id="mask-clear" aria-label="Xóa mask" data-label-en="Clear mask" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m3 0-1 15H7L6 6m4 4v7m4-7v7"/></svg></button>
+          </div>
+        </div>
         <div class="mask-stage" id="mask-stage">
           <div class="mask-viewport" id="mask-viewport">
             <div class="mask-zoom" id="mask-zoom">
@@ -100,6 +112,7 @@
         <p class="field-hint" id="mask-warning" hidden></p>
 
         <p class="field-hint denoise-hint-inline" id="denoise-hint">100% vẽ lại vùng chọn; thấp hơn giữ cấu trúc và chi tiết gốc.</p>
+        </div>
       </section>
 
       <section class="section">
@@ -197,6 +210,20 @@
     </aside>
   </main>
 
+  <dialog id="edit-mode-dialog" class="sheet-dialog" aria-labelledby="edit-mode-title">
+    <div class="sheet">
+      <header class="sheet-head">
+        <button class="sheet-close" id="edit-mode-close" type="button" aria-label="Đóng" data-label-en="Close">×</button>
+        <div class="sheet-heading"><h2 id="edit-mode-title" data-en="Editing mode">Chế độ chỉnh sửa</h2></div>
+      </header>
+      <div class="sheet-body edit-mode-options">
+        <button type="button" data-edit-choice="manual" aria-pressed="true"><span class="mode-letter" aria-hidden="true">M</span><span><strong data-en="Manual">Thủ công</strong><small data-en="Set the mask, strength and framing yourself. Preview the likely result and optionally use VLM analysis and approval.">Tự đặt vùng tô, mức độ và khung hình. Có dự đoán kết quả và tùy chọn phân tích, duyệt bằng VLM.</small></span></button>
+        <button type="button" data-edit-choice="direct" aria-pressed="false"><span class="mode-letter" aria-hidden="true">D</span><span><strong data-en="Direct">Trực tiếp</strong><small data-en="Send the request straight to the image model, without a forecast, VLM analysis or approval.">Gửi yêu cầu thẳng đến model chỉnh ảnh, không dự đoán, phân tích hay duyệt bằng VLM.</small></span></button>
+        <button type="button" data-edit-choice="auto" aria-pressed="false"><span class="mode-letter" aria-hidden="true">A</span><span><strong data-en="Automatic">Tự động</strong><small data-en="Let the VLM choose strength, resolution, speed and what to preserve based on the image and request.">Để VLM chọn mức độ, độ phân giải, tốc độ và chi tiết cần giữ dựa trên ảnh và yêu cầu.</small></span></button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Tools sheet -->
   <dialog id="tools-dialog" class="sheet-dialog" aria-labelledby="tools-title">
     <div class="sheet">
@@ -206,14 +233,10 @@
       </header>
       <div class="sheet-body">
         <div class="tool-grid" role="group" aria-label="Công cụ tô vùng">
-          <button type="button" class="tool active" data-mask-tool="brush" aria-pressed="true" data-en="Brush">Cọ</button>
+          <button type="button" class="tool" data-mask-tool="brush" aria-pressed="false" data-en="Brush">Cọ</button>
           <button type="button" class="tool" data-mask-tool="erase" aria-pressed="false" data-en="Erase">Tẩy</button>
           <button type="button" class="tool" data-mask-tool="tap" aria-pressed="false" data-en="Tap region">Chạm vùng</button>
-          <button type="button" class="tool" data-mask-tool="move" aria-pressed="false" data-en="Hand">Bàn tay</button>
-        </div>
-        <div class="tool-actions">
-          <button type="button" class="action" id="mask-undo" data-en="Undo">Hoàn tác</button>
-          <button type="button" class="action subtle" id="mask-clear" data-en="Clear mask">Xóa mask</button>
+          <button type="button" class="tool active" data-mask-tool="move" aria-pressed="true" data-en="Hand">Bàn tay</button>
         </div>
         <div class="sheet-group">
           <div class="sheet-group-head"><h3 data-en="Brush size">Cỡ cọ</h3><button class="info-button" type="button" data-info="brush" aria-label="Giải thích cỡ cọ">i</button></div>
