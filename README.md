@@ -9,7 +9,7 @@ Trình chỉnh sửa ảnh bằng AI chạy cục bộ trên Windows, xây dựn
 
 **Latest published version: v1.0.1** · [Release notes / Lịch sử phiên bản](CHANGELOG.md)
 
-[Tiếng Việt](#tiếng-việt) · [English](#english) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [UI tour](docs/UI.md) · [Security / Bảo mật](SECURITY.md) · [Landing page source / Mã trang giới thiệu](docs/index.html)
+[Tiếng Việt](#tiếng-việt) · [English](#english) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [UI tour](docs/UI.md) · [Security / Bảo mật](SECURITY.md) · [Landing page / Trang giới thiệu](https://nguyenminhhieu19nht.github.io/Echapic-Art/)
 
 > Edit offline on your PC after setup. If you connect by phone, your phone sends edit requests and selected images to your PC; the PC processes the edits and saves the results locally. The default setup does not use a cloud image API.
 
