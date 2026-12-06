@@ -266,8 +266,8 @@ def build_editor_config(
             "speed": speed,
             "auth_token": auth_token
             or os.environ.get("ECHAPIC_AUTH_TOKEN")
-            or existing.get("auth_token")
             or runtime_auth_token()
+            or existing.get("auth_token")
             or secrets.token_urlsafe(18),
             "created": existing.get("created")
             or datetime.now(timezone.utc).isoformat(timespec="seconds"),
