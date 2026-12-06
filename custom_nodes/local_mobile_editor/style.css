@@ -1897,3 +1897,21 @@ body.has-result .layout { padding-bottom: 450px; }
 .network-log { list-style: none; margin: 6px 0 0; padding: 0; max-height: 160px; overflow-y: auto; font: .8em/1.5 var(--font-mono, monospace); color: var(--muted); overflow-wrap: anywhere; }
 .network-log li.external { color: var(--danger, #c0392b); font-weight: 600; }
 #bg-ai { margin-top: 8px; }
+
+/* v1.0.5 security: token info, recovery card and multi-password list. */
+.security-list { margin: 6px 0; padding-left: 1.15em; display: grid; gap: 6px; color: var(--muted); font-size: .9em; }
+.security-list li { line-height: 1.5; }
+.security-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.token-value { display: block; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2, var(--surface)); font: .9em/1.4 var(--font-mono, monospace); overflow-wrap: anywhere; user-select: all; }
+.token-link { overflow-wrap: anywhere; font-size: .85em; }
+.password-list { display: grid; gap: 8px; margin: 10px 0; }
+.password-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.password-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.password-copy strong { font-size: .95em; overflow-wrap: anywhere; }
+.password-copy small { color: var(--muted); font-size: .78em; }
+.password-row .action { min-height: 36px; padding: 4px 10px; font-size: .82em; }
+.settings-details { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; margin: 8px 0; }
+.settings-details summary { cursor: pointer; font-weight: 600; font-size: .9em; }
+.settings-details p { margin: 8px 0 0; }
+.auth-block + .auth-block { margin-top: 14px; }
+#auth-recovery { margin-top: 10px; }

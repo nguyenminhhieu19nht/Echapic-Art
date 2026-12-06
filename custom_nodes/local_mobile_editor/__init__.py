@@ -1316,6 +1316,148 @@ async def mobile_auth_status(request):
     return web.json_response(_auth_status(request), headers={"Cache-Control": "no-store"})
 
 
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+async def _json_body(request):
+    try:
+        body = await request.json()
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def _security_payload(request):
+    return {"auth": _auth_status(request), **security.config_state()}
+
+
+
+
+
+@PromptServer.instance.routes.get("/mobile/security/token-info")
+async def mobile_security_token_info(request):
+    """Show the current token while the requesting client is not yet authenticated.
+
+    Turning the token lock on while the password lock is already on must still
+    work from a loopback/authenticated client, so only deny unauthenticated ones.
+    """
+    if security.auth_enabled() and not security.status_for(request)["authenticated"]:
+        return web.json_response({"error": "Authentication is enabled", "auth_enabled": True},
+                                 status=403, headers=NO_STORE)
+    info = security.token_info()
+    return web.json_response({**info, "auth_enabled": False}, headers=NO_STORE)
+
+
+@PromptServer.instance.routes.post("/mobile/security/auth")
+async def mobile_security_auth(request):
+    """Toggle token or password lock. The guard protects this route once a lock is on."""
+    body = await _json_body(request)
+    if body is None:
+        return web.json_response({"error": "invalid JSON"}, status=400, headers=NO_STORE)
+    config = security.read_config()
+    if "token_enabled" in body:
+        config["token_enabled"] = bool(body.get("token_enabled"))
+    if "password_enabled" in body:
+        enabled = bool(body.get("password_enabled"))
+        if enabled and not config["passwords"]:
+            return web.json_response({"error": "Add at least one password first."},
+                                     status=400, headers=NO_STORE)
+        config["password_enabled"] = enabled
+    saved = security.write_config(config)
+    return web.json_response({"ok": True, "token_enabled": saved["token_enabled"],
+                              "password_enabled": saved["password_enabled"],
+                              "password_count": len(saved["passwords"]),
+                              "auth_enabled": security.auth_enabled()}, headers=NO_STORE)
+
+
+@PromptServer.instance.routes.get("/mobile/security/passwords")
+async def mobile_security_passwords(request):
+    return web.json_response({"passwords": security.password_list(),
+                              **security.config_state()}, headers=NO_STORE)
+
+
+@PromptServer.instance.routes.post("/mobile/security/passwords")
+async def mobile_security_password_add(request):
+    body = await _json_body(request)
+    if body is None:
+        return web.json_response({"error": "invalid JSON"}, status=400, headers=NO_STORE)
+    try:
+        entry = security.add_password(body.get("password"), body.get("name") or "")
+    except ValueError as error:
+        return web.json_response({"error": str(error)}, status=400, headers=NO_STORE)
+    return web.json_response({"ok": True, "password": entry,
+                              "passwords": security.password_list(),
+                              **security.config_state()}, headers=NO_STORE)
+
+
+@PromptServer.instance.routes.post("/mobile/security/passwords/update")
+async def mobile_security_password_update(request):
+    body = await _json_body(request)
+    if body is None:
+        return web.json_response({"error": "invalid JSON"}, status=400, headers=NO_STORE)
+    entry_id = _clean_text(body.get("id"), 64)
+    if not entry_id:
+        return web.json_response({"error": "missing id"}, status=400, headers=NO_STORE)
+    password = body.get("password")
+    name = body.get("name") if "name" in body else None
+    try:
+        entry = security.update_password(entry_id, password if password is not None else None,
+                                         None if name is None else str(name))
+    except ValueError as error:
+        return web.json_response({"error": str(error)}, status=400, headers=NO_STORE)
+    except KeyError:
+        return web.json_response({"error": "password not found"}, status=404, headers=NO_STORE)
+    return web.json_response({"ok": True, "password": entry,
+                              "passwords": security.password_list(),
+                              **security.config_state()}, headers=NO_STORE)
+
+
+@PromptServer.instance.routes.post("/mobile/security/passwords/delete")
+async def mobile_security_password_delete(request):
+    body = await _json_body(request)
+    if body is None:
+        return web.json_response({"error": "invalid JSON"}, status=400, headers=NO_STORE)
+    entry_id = _clean_text(body.get("id"), 64)
+    if not entry_id or not security.delete_password(entry_id):
+        return web.json_response({"error": "password not found"}, status=404, headers=NO_STORE)
+    return web.json_response({"ok": True, "passwords": security.password_list(),
+                              **security.config_state()}, headers=NO_STORE)
+
+
+@PromptServer.instance.routes.post("/mobile/security/unlock")
+async def mobile_security_unlock(request):
+    """Public password unlock. Returns a short-lived session token for sessionStorage."""
+    client = security.client_id(request)
+    if security.is_blocked(client):
+        return web.json_response({"error": "Too many failed attempts. Try again later."},
+                                 status=429, headers=NO_STORE)
+    body = await _json_body(request)
+    if body is None:
+        return web.json_response({"error": "invalid JSON"}, status=400, headers=NO_STORE)
+    password = str(body.get("password") or "")
+    session = security.unlock_with_password(password)
+    if not session:
+        security.note_failure(client)
+        security.audit("bad-password", ip=client, path=request.path)
+        return web.json_response({"error": "That password is not valid."},
+                                 status=403, headers=NO_STORE)
+    return web.json_response({"ok": True, "session": session,
+                              "expires_in": security.session_ttl()}, headers=NO_STORE)
+
+
+@PromptServer.instance.routes.get("/mobile/security/recovery")
+async def mobile_security_recovery(request):
+    """Token and password names for the offline recovery card; guarded when locked."""
+    state = security.config_state()
+    return web.json_response({
+        "token": security.TOKEN,
+        "token_source": security.TOKEN_SOURCE,
+        "token_file": str(security.TOKEN_FILE),
+        "password_names": [entry["name"] for entry in security.password_list()],
+        **state,
+    }, headers=NO_STORE)
+
+
 @PromptServer.instance.routes.get("/mobile/config")
 async def mobile_config(request):
     headers = {"Cache-Control": "no-store"}
@@ -1338,8 +1480,9 @@ async def mobile_config(request):
     except Exception:
         pass
     return web.json_response({
-        "version": "1.0.4-beta",
+        "version": "1.0.5",
         "auth": _auth_status(request),
+        **security.config_state(),
         "vlm_enabled": _enabled(),
         "vlm_thinking": _thinking_enabled(),
         "translate": _translate_enabled(),

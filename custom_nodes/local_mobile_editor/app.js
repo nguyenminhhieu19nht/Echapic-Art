@@ -12,11 +12,18 @@ sessionStorage.setItem("qwen-editor-client-v2", clientId);
 // confirmation sheets so a synthetic click can change a setting.
 const E2E = new URLSearchParams(location.search).has("e2e");
 
-// v1.0.4-beta: a request from another device needs an access token. Loopback
-// keeps working without one, so the desktop app and the CDP tests never see the gate.
+// v1.0.5: two opt-in locks. A token (localStorage) or any saved password
+// (short-lived session in sessionStorage) opens the editor from another device.
+// Loopback keeps working without one, so the desktop app and CDP tests never see the gate.
 const AUTH_KEY = "lcim-auth-token-v1";
+const AUTH_SESSION_KEY = "lcim-auth-session-v1";
 let authToken = "";
+let authSession = "";
 let authRequired = false;
+let authState = {
+    enabled: false, token_enabled: false, password_enabled: false,
+    password_count: 0, auth_env_locked: false, local: true,
+};
 function captureAuthToken() {
     try {
         const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
@@ -36,18 +43,24 @@ function captureAuthToken() {
     } catch {
         authToken = "";
     }
+    try { authSession = sessionStorage.getItem(AUTH_SESSION_KEY) || ""; } catch { authSession = ""; }
 }
 captureAuthToken();
+function effectiveToken() {
+    return authSession || authToken;
+}
 function authHeaders() {
-    return authToken ? { Authorization: `Bearer ${authToken}` } : {};
+    const token = effectiveToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
 }
 // <img> and WebSocket URLs cannot carry a header, so they get ?token= instead.
 function withToken(url) {
-    if (!authToken) return url;
+    const token = effectiveToken();
+    if (!token) return url;
     try {
         const parsed = new URL(url, location.href);
         if (parsed.origin !== location.origin) return url;
-        if (!parsed.searchParams.has("token")) parsed.searchParams.set("token", authToken);
+        if (!parsed.searchParams.has("token")) parsed.searchParams.set("token", token);
         return parsed.pathname + parsed.search;
     } catch {
         return url;
@@ -1401,6 +1414,7 @@ function bindSettings() {
 
 function openSettings() {
     renderSettings();
+    loadSecurityState();
     renderAllThemeLists();
     renderGuide();
     const dialog = $("#settings-dialog");
@@ -5307,7 +5321,7 @@ async function renderRecipes() {
 
 /* Confirmation sheet for settings that change privacy or cost. */
 let confirmResolve = null;
-function confirmAction({ title, body, detail, label = "Xác nhận", tone = "primary" }) {
+function confirmAction({ title, body, detail, label = "Xác nhận", cancelLabel = "Hủy", tone = "primary" }) {
     const dialog = $("#confirm-dialog");
     if (!dialog) return Promise.resolve(window.confirm(body));
     $("#confirm-title").textContent = title || text("Xác nhận", "Confirm");
@@ -5317,6 +5331,8 @@ function confirmAction({ title, body, detail, label = "Xác nhận", tone = "pri
     const ok = $("#confirm-ok");
     ok.textContent = label;
     ok.className = tone === "danger" ? "run danger" : "run";
+    const cancel = $("#confirm-cancel");
+    if (cancel) cancel.textContent = cancelLabel;
     dialog.showModal();
     return new Promise(resolve => { confirmResolve = resolve; });
 }
@@ -6055,54 +6071,92 @@ async function registerServiceWorker() {
     try { await navigator.serviceWorker.register("/mobile/sw.js", { scope: "/mobile" }); } catch { }
 }
 
-/* Remote access gate: probe the server, then ask for the token once. */
-async function ensureAuth() {
-    let status = null;
-    try {
-        const response = await fetch("/mobile/auth/status", { cache: "no-store", headers: authHeaders() });
-        if (response.ok) status = await response.json();
-    } catch { }
-    if (!status || !status.enabled) return true;
+/* Remote access gate: two opt-in locks (token or password) plus offline recovery. */
+function applyAuthState(status) {
+    if (!status) return;
+    authState = { ...authState, ...status };
     authRequired = Boolean(status.required);
     const chip = $("#auth-chip");
     if (chip) {
-        chip.hidden = !authRequired;
-        chip.textContent = text("Đã khoá", "Locked");
+        chip.hidden = !status.enabled;
+        chip.textContent = status.authenticated
+            ? text("Đã mở khoá", "Unlocked")
+            : text("Đã khoá", "Locked");
         chip.classList.toggle("unlocked", Boolean(status.authenticated));
-        if (status.authenticated) chip.textContent = text("Đã mở khoá", "Unlocked");
         chip.onclick = () => promptForToken();
     }
-    if (!authRequired || status.authenticated) return true;
+}
+
+async function fetchAuthStatus() {
+    try {
+        const response = await fetch("/mobile/auth/status", { cache: "no-store", headers: authHeaders() });
+        if (!response.ok) return null;
+        return await response.json();
+    } catch {
+        return null;
+    }
+}
+
+async function ensureAuth() {
+    const status = await fetchAuthStatus();
+    if (!status || !status.enabled) {
+        applyAuthState(status || { enabled: false, authenticated: true });
+        return true;
+    }
+    applyAuthState(status);
+    if (!status.required || status.authenticated) return true;
     return promptForToken();
+}
+
+function openRecoveryHelp() {
+    const dialog = $("#recovery-dialog");
+    if (dialog && !dialog.open) dialog.showModal();
 }
 
 function promptForToken() {
     const dialog = $("#auth-dialog");
     if (!dialog) return Promise.resolve(false);
-    const field = $("#auth-token");
+    const tokenField = $("#auth-token");
+    const passwordField = $("#auth-password");
     const note = $("#auth-status");
-    const button = $("#auth-save");
-    field.value = "";
+    const tokenButton = $("#auth-save");
+    const passwordButton = $("#auth-password-save");
+    const tokenBlock = $("#auth-token-block");
+    const passwordBlock = $("#auth-password-block");
+    tokenField.value = "";
+    passwordField.value = "";
     note.hidden = true;
     note.textContent = "";
+    if (tokenBlock) tokenBlock.hidden = !authState.token_enabled;
+    if (passwordBlock) passwordBlock.hidden = !authState.password_enabled;
+    if (tokenButton) tokenButton.hidden = !authState.token_enabled;
+    if (passwordButton) passwordButton.hidden = !authState.password_enabled;
+    const recovery = $("#auth-recovery");
+    if (recovery) recovery.onclick = openRecoveryHelp;
     if (!dialog.open) dialog.showModal();
-    setTimeout(() => field.focus(), 60);
+    setTimeout(() => (authState.token_enabled ? tokenField : passwordField).focus(), 60);
     return new Promise(resolve => {
         let settled = false;
         const finish = value => {
             if (settled) return;
             settled = true;
-            button.removeEventListener("click", submit);
-            field.removeEventListener("keydown", onKey);
+            tokenButton.removeEventListener("click", submitToken);
+            passwordButton.removeEventListener("click", submitPassword);
+            tokenField.removeEventListener("keydown", onTokenKey);
+            passwordField.removeEventListener("keydown", onPasswordKey);
             dialog.removeEventListener("close", onClose);
             if (dialog.open) dialog.close();
             resolve(value);
         };
-        const submit = async () => {
-            const candidate = field.value.trim();
-            if (!candidate) { field.focus(); return; }
-            button.disabled = true;
-            button.textContent = text("Đang kiểm tra…", "Checking…");
+        const fail = message => {
+            note.hidden = false;
+            note.textContent = message;
+        };
+        const submitToken = async () => {
+            const candidate = tokenField.value.trim();
+            if (!candidate) { tokenField.focus(); return; }
+            tokenButton.disabled = true;
+            tokenButton.textContent = text("Đang kiểm tra…", "Checking…");
             let ok = false;
             try {
                 const response = await fetch("/mobile/auth/status", {
@@ -6111,32 +6165,396 @@ function promptForToken() {
                 });
                 ok = response.ok ? Boolean((await response.json())?.authenticated) : false;
             } catch { ok = false; }
-            button.disabled = false;
-            button.textContent = text("Mở khoá", "Unlock");
+            tokenButton.disabled = false;
+            tokenButton.textContent = text("Mở khoá", "Unlock");
             if (ok) {
                 authToken = candidate;
                 localStorage.setItem(AUTH_KEY, authToken);
-                toast(text("Đã mở khoá trình chỉnh sửa.", "Editor unlocked."));
                 finish(true);
                 location.reload();
             } else {
-                note.hidden = false;
-                note.textContent = text(
-                    "Token không đúng. Xem lại token trong cửa sổ console của ComfyUI.",
-                    "That token is wrong. Check the token in the ComfyUI console window.");
+                fail(text("Token không đúng. Xem lại token trong cửa sổ console của ComfyUI.",
+                    "That token is wrong. Check the token in the ComfyUI console window."));
             }
         };
-        const onKey = event => { if (event.key === "Enter") { event.preventDefault(); submit(); } };
+        const submitPassword = async () => {
+            const candidate = passwordField.value;
+            if (!candidate) { passwordField.focus(); return; }
+            passwordButton.disabled = true;
+            passwordButton.textContent = text("Đang kiểm tra…", "Checking…");
+            let session = "";
+            try {
+                const response = await fetch("/mobile/security/unlock", {
+                    method: "POST",
+                    cache: "no-store",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ password: candidate }),
+                });
+                if (response.ok) session = (await response.json()).session || "";
+            } catch { session = ""; }
+            passwordButton.disabled = false;
+            passwordButton.textContent = text("Mở khoá", "Unlock");
+            if (session) {
+                authSession = session;
+                try { sessionStorage.setItem(AUTH_SESSION_KEY, authSession); } catch { }
+                finish(true);
+                location.reload();
+            } else {
+                fail(text("Password không đúng. Thử lại hoặc dùng token.",
+                    "That password is wrong. Try again or use the token."));
+            }
+        };
+        const onTokenKey = event => { if (event.key === "Enter") { event.preventDefault(); submitToken(); } };
+        const onPasswordKey = event => { if (event.key === "Enter") { event.preventDefault(); submitPassword(); } };
         const onClose = () => finish(false);
-        button.addEventListener("click", submit);
-        field.addEventListener("keydown", onKey);
+        tokenButton.addEventListener("click", submitToken);
+        passwordButton.addEventListener("click", submitPassword);
+        tokenField.addEventListener("keydown", onTokenKey);
+        passwordField.addEventListener("keydown", onPasswordKey);
         dialog.addEventListener("close", onClose);
+    });
+}
+
+/* ---------- Settings -> Data -> Security ---------- */
+let passwordEntries = [];
+let tokenInfoValue = "";
+let passwordEditing = null;
+
+async function loadSecurityState() {
+    const status = await fetchAuthStatus();
+    if (status) applyAuthState(status);
+    try {
+        const response = await fetch("/mobile/security/passwords", { cache: "no-store", headers: authHeaders() });
+        if (response.ok) {
+            const data = await response.json();
+            passwordEntries = data.passwords || [];
+            authState = { ...authState, ...data };
+        }
+    } catch { }
+    renderSecurity();
+}
+
+function renderSecurity() {
+    const tokenSwitch = $("#set-token-lock");
+    const passwordSwitch = $("#set-password-lock");
+    if (!tokenSwitch && !passwordSwitch) return;
+    const locked = Boolean(authState.auth_env_locked);
+    if (tokenSwitch) {
+        tokenSwitch.checked = Boolean(authState.token_enabled);
+        tokenSwitch.disabled = locked;
+    }
+    if (passwordSwitch) {
+        passwordSwitch.checked = Boolean(authState.password_enabled);
+        passwordSwitch.disabled = locked;
+    }
+    const tokenState = $("#token-lock-state");
+    if (tokenState) tokenState.textContent = authState.token_enabled
+        ? text("Đang bật: cần token để mở từ thiết bị khác.", "On: a token is required from another device.")
+        : text("Đang tắt (mặc định). Bật để yêu cầu token.", "Off by default. Turn on to require the token.");
+    const passwordState = $("#password-lock-state");
+    if (passwordState) passwordState.textContent = authState.password_enabled
+        ? text(`Đang bật: ${authState.password_count} password được chấp nhận.`, `On: ${authState.password_count} password(s) accepted.`)
+        : text("Đang tắt (mặc định). Tạo password rồi bật.", "Off by default. Create a password, then turn it on.");
+    const securityState = $("#security-state");
+    if (securityState) {
+        securityState.textContent = locked
+            ? text("Bị khóa bởi LCIM_AUTH=off trong biến môi trường.", "Locked by LCIM_AUTH=off in the environment.")
+            : authState.enabled
+                ? text("Bảo vệ đang bật: thiết bị khác phải mở khóa.", "Protection is on: other devices must unlock.")
+                : text("Bảo vệ đang tắt: cổng mở cho ai truy cập được.", "Protection is off: anyone who reaches the port has access.");
+    }
+    renderPasswordList();
+}
+
+function renderPasswordList() {
+    const list = $("#password-list");
+    if (!list) return;
+    list.innerHTML = "";
+    if (!passwordEntries.length) {
+        const empty = document.createElement("p");
+        empty.className = "settings-hint";
+        empty.textContent = text("Chưa có password nào.", "No passwords yet.");
+        list.appendChild(empty);
+        return;
+    }
+    for (const entry of passwordEntries) {
+        const row = document.createElement("div");
+        row.className = "password-row";
+        const copy = document.createElement("span");
+        copy.className = "password-copy";
+        const name = document.createElement("strong");
+        name.textContent = entry.name || text("Không tên", "Unnamed");
+        const meta = document.createElement("small");
+        meta.textContent = entry.created ? `· ${entry.created.slice(0, 10)}` : "";
+        copy.append(name, meta);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "action subtle";
+        edit.textContent = text("Đổi", "Edit");
+        edit.onclick = () => openPasswordDialog(entry);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "action danger";
+        remove.textContent = text("Xóa", "Delete");
+        remove.onclick = () => removePassword(entry);
+        row.append(copy, edit, remove);
+        list.appendChild(row);
+    }
+}
+
+function openPasswordDialog(entry = null) {
+    const dialog = $("#password-dialog");
+    if (!dialog) return;
+    passwordEditing = entry;
+    $("#password-dialog-title").textContent = entry
+        ? text("Đổi password", "Edit password") : text("Thêm password", "Add password");
+    $("#password-name").value = entry?.name || "";
+    $("#password-value").value = "";
+    $("#password-status").textContent = "";
+    $("#password-status").hidden = true;
+    if (!dialog.open) dialog.showModal();
+    setTimeout(() => $("#password-value").focus(), 50);
+}
+
+async function savePassword() {
+    const name = $("#password-name").value.trim();
+    const value = $("#password-value").value;
+    const status = $("#password-status");
+    if (!value) {
+        status.hidden = false;
+        status.textContent = text("Nhập password (1 ký tự trở lên).", "Enter a password (1 character or more).");
+        return;
+    }
+    const button = $("#password-save");
+    button.disabled = true;
+    const url = passwordEditing ? "/mobile/security/passwords/update" : "/mobile/security/passwords";
+    const body = passwordEditing
+        ? { id: passwordEditing.id, password: value, name }
+        : { password: value, name };
+    try {
+        const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders() },
+            body: JSON.stringify(body),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "request failed");
+        passwordEntries = data.passwords || passwordEntries;
+        authState = { ...authState, ...data };
+        renderSecurity();
+        $("#password-dialog").close();
+        toast(passwordEditing ? text("Đã đổi password.", "Password updated.") : text("Đã thêm password.", "Password added."));
+    } catch (error) {
+        status.hidden = false;
+        status.textContent = String(error.message || error);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function removePassword(entry) {
+    const ok = await confirmAction({
+        title: text("Xóa password", "Delete password"),
+        body: text(`Xóa "${entry.name || entry.id}"?`, `Delete "${entry.name || entry.id}"?`),
+        label: text("Xóa", "Delete"),
+        tone: "danger",
+    });
+    if (!ok) return;
+    try {
+        const response = await fetch("/mobile/security/passwords/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders() },
+            body: JSON.stringify({ id: entry.id }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "request failed");
+        passwordEntries = data.passwords || [];
+        authState = { ...authState, ...data };
+        renderSecurity();
+        toast(text("Đã xóa password.", "Password deleted."));
+    } catch (error) {
+        toast(String(error.message || error));
+    }
+}
+
+async function postAuthToggle(body) {
+    try {
+        const response = await fetch("/mobile/security/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders() },
+            body: JSON.stringify(body),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "request failed");
+        authState = { ...authState, ...data, ...(data.auth || {}) };
+        renderSecurity();
+        return true;
+    } catch (error) {
+        toast(String(error.message || error));
+        return false;
+    }
+}
+
+async function enableTokenLock() {
+    let info = null;
+    try {
+        const response = await fetch("/mobile/security/token-info", { cache: "no-store", headers: authHeaders() });
+        if (response.ok) info = await response.json();
+    } catch { info = null; }
+    if (!info?.token) {
+        toast(text("Không lấy được token. Kiểm tra console của ComfyUI.", "Could not read the token. Check the ComfyUI console."));
+        $("#set-token-lock").checked = false;
+        return;
+    }
+    tokenInfoValue = info.token;
+    $("#token-info-value").textContent = info.token;
+    $("#token-info-file").textContent = info.file || "custom_nodes/local_mobile_editor/data/auth-token.txt";
+    const link = `${location.origin}/mobile#token=${encodeURIComponent(info.token)}`;
+    $("#token-info-link").textContent = link;
+    const dialog = $("#token-info-dialog");
+    if (!dialog.open) dialog.showModal();
+}
+
+async function confirmEnableTokenLock() {
+    localStorage.setItem(AUTH_KEY, tokenInfoValue);
+    authToken = tokenInfoValue;
+    const ok = await postAuthToggle({ token_enabled: true });
+    if (ok) {
+        $("#token-info-dialog").close();
+        toast(text("Đã bật khóa Token. Token đã lưu trong trình duyệt này.",
+            "Token lock on. The token is saved in this browser."));
+        setTimeout(() => location.reload(), 400);
+    }
+}
+
+async function confirmTokenDisable() {
+    const ok = await confirmAction({
+        title: text("Cảnh báo rủi ro bảo mật", "Security risk warning"),
+        body: text(
+            "ComfyUI lõi không có đăng nhập. Tắt khóa đồng nghĩa ai truy cập được cổng 8188 hoặc link Tailscale Serve đều có thể gửi workflow (nguy cơ RCE). Giữ Tailscale ACL / phê duyệt thiết bị và chạy Remote-Access-Off.bat khi dùng xong.",
+            "ComfyUI core has no login. Turning the lock off means anyone who reaches port 8188 or your Tailscale Serve link can submit workflows (RCE risk). Keep Tailscale ACLs / device approval on and run Remote-Access-Off.bat when finished."),
+        label: text("Xác nhận tắt", "Turn off"),
+        cancelLabel: text("Giữ bật", "Keep on"),
+        tone: "danger",
+    });
+    if (!ok) {
+        $("#set-token-lock").checked = true;
+        return;
+    }
+    const done = await postAuthToggle({ token_enabled: false });
+    if (done) {
+        toast(text("Đã tắt khóa Token.", "Token lock off."));
+        setTimeout(() => location.reload(), 300);
+    }
+}
+
+async function confirmPasswordDisable() {
+    if (authState.token_enabled) {
+        const done = await postAuthToggle({ password_enabled: false });
+        if (!done) $("#set-password-lock").checked = true;
+        return;
+    }
+    const ok = await confirmAction({
+        title: text("Cảnh báo rủi ro bảo mật", "Security risk warning"),
+        body: text(
+            "Tắt khóa Password khi không còn khóa Token sẽ mở cổng 8188 cho bất kỳ ai truy cập được. ComfyUI lõi không có đăng nhập; hãy giữ Tailscale ACL và chạy Remote-Access-Off.bat khi xong.",
+            "Turning the password lock off with no token lock leaves port 8188 open to anyone who can reach it. ComfyUI core has no login; keep Tailscale ACLs on and run Remote-Access-Off.bat when finished."),
+        label: text("Xác nhận tắt", "Turn off"),
+        cancelLabel: text("Giữ bật", "Keep on"),
+        tone: "danger",
+    });
+    if (!ok) {
+        $("#set-password-lock").checked = true;
+        return;
+    }
+    const done = await postAuthToggle({ password_enabled: false });
+    if (!done) $("#set-password-lock").checked = true;
+}
+
+function downloadTextFile(name, content) {
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+}
+
+async function downloadRecoveryCard() {
+    try {
+        const response = await fetch("/mobile/security/recovery", { cache: "no-store", headers: authHeaders() });
+        if (!response.ok) throw new Error("recovery unavailable");
+        const data = await response.json();
+        const lines = [
+            "Echapic Art - Recovery card",
+            `Generated: ${new Date().toISOString()}`,
+            "",
+            `Token lock: ${data.token_enabled ? "on" : "off"}`,
+            `Access token: ${data.token || "(none)"}`,
+            `Token file: ${data.token_file || "custom_nodes/local_mobile_editor/data/auth-token.txt"}`,
+            `Password lock: ${data.password_enabled ? "on" : "off"}`,
+            "Password names (values are never stored in plain text):",
+            ...(data.password_names?.length ? data.password_names.map(name => `- ${name || "(unnamed)"}`) : ["(none)"]),
+            "",
+            "If every token and password is lost, open http://127.0.0.1:8188/mobile on this PC",
+            "or run Reset-Auth.bat in the repo root. It deletes auth-config.json and turns both locks off.",
+        ];
+        downloadTextFile("echapic-art-recovery.txt", lines.join("\n"));
+        toast(text("Đã tải thẻ khôi phục.", "Recovery card downloaded."));
+    } catch {
+        toast(text("Không tải được thẻ khôi phục.", "Could not download the recovery card."));
+    }
+}
+
+function bindSecurity() {
+    $("#set-token-lock")?.addEventListener("change", event => {
+        if (event.target.checked) enableTokenLock();
+        else confirmTokenDisable();
+    });
+    $("#set-password-lock")?.addEventListener("change", async event => {
+        if (event.target.checked) {
+            if (!passwordEntries.length) {
+                event.target.checked = false;
+                toast(text("Tạo ít nhất một password trước.", "Create at least one password first."));
+                openPasswordDialog();
+                return;
+            }
+            const ok = await postAuthToggle({ password_enabled: true });
+            if (!ok) event.target.checked = false;
+        } else {
+            confirmPasswordDisable();
+        }
+    });
+    $("#password-add")?.addEventListener("click", () => openPasswordDialog());
+    $("#password-save")?.addEventListener("click", savePassword);
+    $("#password-close")?.addEventListener("click", () => $("#password-dialog").close());
+    $("#download-recovery")?.addEventListener("click", downloadRecoveryCard);
+    $("#token-copy")?.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(tokenInfoValue); toast(text("Đã sao chép token.", "Token copied.")); }
+        catch { toast(text("Không sao chép được.", "Could not copy.")); }
+    });
+    $("#token-link-copy")?.addEventListener("click", async () => {
+        const link = `${location.origin}/mobile#token=${encodeURIComponent(tokenInfoValue)}`;
+        try { await navigator.clipboard.writeText(link); toast(text("Đã sao chép link.", "Link copied.")); }
+        catch { toast(text("Không sao chép được.", "Could not copy.")); }
+    });
+    $("#token-info-enable")?.addEventListener("click", confirmEnableTokenLock);
+    $("#token-info-cancel")?.addEventListener("click", () => {
+        $("#token-info-dialog").close();
+        $("#set-token-lock").checked = false;
+    });
+    $("#recovery-close")?.addEventListener("click", () => $("#recovery-dialog").close());
+    $("#recovery-dialog")?.addEventListener("click", event => {
+        if (event.target === $("#recovery-dialog")) $("#recovery-dialog").close();
     });
 }
 
 async function boot() {
     const unlocked = await ensureAuth();
     bindSettings();
+    bindSecurity();
     bindMask();
     bindUpgrade();
     bindV103();
@@ -6145,6 +6563,7 @@ async function boot() {
     loadAppBackground();
     if (unlocked) {
         loadServerConfig();
+        loadSecurityState();
         refreshServerStatus();
         registerServiceWorker();
         connectProgress();

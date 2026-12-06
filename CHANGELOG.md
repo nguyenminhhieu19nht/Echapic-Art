@@ -4,13 +4,18 @@ All notable changes to Echapic Art. Newest first. Each release is written **Engl
 
 ---
 
-## v1.0.4-beta — 2026-12-07
+## v1.0.5 — 2026-12-07
 
 ### English
 
-**Endpoint authentication, image-to-image focus, a hardware-aware installer and real benchmarks. Beta; outside testers wanted.**
+**Opt-in Token Lock and Password Lock, parallel multi-password unlock, offline recovery, image-to-image focus, a hardware-aware installer and real benchmarks.**
 
-- **Access token for remote access.** A new guard (`security.py`) protects `/mobile/*` and the ComfyUI routes the editor uses (`/prompt`, `/history`, `/queue`, `/upload/*`, `/view`, `/interrupt`, `/ws`). Loopback is exempt by default (`LCIM_AUTH_ALLOW_LOCALHOST=0` to require it). The token comes from `LCIM_AUTH_TOKEN` or the generated `data/auth-token.txt` and is printed once on startup. Remote clients use `Authorization: Bearer`, `X-LCIM-Token` or `?token=`, and the browser opens `.../mobile#token=<token>` once, then keeps the token and shows an **Unlock** dialog. Per-client rate limits (12/30/240 per minute), a 5-minute brute-force lock, `Origin`/`Host` checks, payload limits and `data/audit.log` are included.
+- **Two opt-in locks, off by default.** Token Lock and Password Lock are independent and live in `data/auth-config.json`. With both off the editor opens directly and the header chip stays hidden; turn either on in **Settings → Data → Security**. Any enabled token or password opens the editor.
+- **Password Lock.** Add any number of passwords of any length (1 character or more); each is stored only as a salted PBKDF2-SHA256 hash (200,000 iterations). Several passwords unlock in parallel, and the short session lives in `sessionStorage`, so a reload keeps it while closing the tab clears it. `LCIM_SESSION_TTL` tunes the lifetime.
+- **Token Lock.** Turning it on first shows the token, its file, the protected routes and a copyable `#token=` link; turning it off passes through the security risk warning.
+- **Offline recovery.** `Reset-Auth.bat` deletes `auth-config.json` in the runtime and source folders; the mtime check returns both locks to off immediately, with no ComfyUI restart. A recovery card lists token state and password names, never the passwords.
+- **Compatibility fix.** `mobile_security_token_info` now returns 403 only for unauthenticated clients, so a user who enabled Password Lock first can still view and enable Token Lock afterwards.
+- **Access token for remote access.** The guard (`security.py`) protects `/mobile/*` and the ComfyUI routes the editor uses (`/prompt`, `/history`, `/queue`, `/upload/*`, `/view`, `/interrupt`, `/ws`). Loopback is exempt by default (`LCIM_AUTH_ALLOW_LOCALHOST=0` to require it). The token comes from `LCIM_AUTH_TOKEN` or `data/auth-token.txt` and is printed once on startup. Remote clients use `Authorization: Bearer`, `X-LCIM-Token` or `?token=`, and the browser opens `.../mobile#token=<token>` once. Per-client rate limits (12/30/240 per minute), a 5-minute brute-force lock, `Origin`/`Host` checks, payload limits and `data/audit.log` are included.
 - **Hardware-aware Windows installer.** `Setup-Echapic-Art.bat` runs `Install-Echapic-Art.ps1`, which detects GPU/VRAM/RAM and writes `editor-config.json`. If the runtime already has `data/auth-token.txt`, the installer reuses that token so the config matches the running server. Windows is the tested path; the macOS/Linux `launcher.py`/`install.sh` are syntax-checked only.
 - **Image-to-Image is the core service.** README, the landing page, `PRODUCT.md`, `FEATURES.md` and the custom-node README now present local, private image-to-image editing (mask inpaint, outpainting, CIELAB colour match) as the main service. SAM 3.1, BiRefNet, Text-to-Image (`T`) and the VLM are supporting tools.
 - **Measured benchmarks on RTX 3050 6 GB.** Image-to-image 512 px 78.5/112.2/150.9 s and 768 px 96.6/133.8/223.6 s (fast/balanced/max), mask inpaint 768 px 148.8 s, SAM 9.0 s, BiRefNet 4.6 s, with Before/After images. 1024 px max and the 8–12 GB / 16+ GB columns are marked as estimates.
@@ -20,14 +25,19 @@ All notable changes to Echapic Art. Newest first. Each release is written **Engl
 
 - ControlNet Canny stays locked (`controlnet_ready: false`); the app keeps the `VAEEncode` + low denoise + prompt fallback.
 - No PuLID/InstantID for Qwen Image 2.1; identity stays prompt/reference based.
-- The token guards the HTTP API, not the tailnet; ComfyUI core still has no login and uncovered routes remain unauthenticated.
+- The locks guard the HTTP API, not the tailnet; ComfyUI core still has no login and uncovered routes remain unauthenticated.
 - CI workflow still skipped (the GitHub token lacks the `workflow` scope).
 
 ### Tiếng Việt
 
-**Xác thực endpoint, trọng tâm image-to-image, bộ cài dò phần cứng và benchmark thực tế. Bản Beta; mời tester bên ngoài.**
+**Khóa Token và Khóa Password tuỳ chọn, mở khóa song song bằng nhiều password, khôi phục ngoại tuyến, trọng tâm image-to-image, bộ cài dò phần cứng và benchmark thực tế.**
 
-- **Token truy cập khi truy cập từ xa.** Lớp bảo vệ mới (`security.py`) che `/mobile/*` và các route ComfyUI mà editor dùng (`/prompt`, `/history`, `/queue`, `/upload/*`, `/view`, `/interrupt`, `/ws`). Loopback được miễn mặc định (`LCIM_AUTH_ALLOW_LOCALHOST=0` để bắt buộc). Token lấy từ `LCIM_AUTH_TOKEN` hoặc `data/auth-token.txt` sinh tự động, in một lần lúc khởi động. Client từ xa dùng `Authorization: Bearer`, `X-LCIM-Token` hoặc `?token=`; trình duyệt mở `.../mobile#token=<token>` một lần rồi giữ token và hiện hộp thoại **Mở khoá**. Có rate-limit theo client (12/30/240 mỗi phút), khoá chống dò 5 phút, kiểm tra `Origin`/`Host`, giới hạn payload và `data/audit.log`.
+- **Hai khóa tuỳ chọn, mặc định tắt.** Khóa Token và Khóa Password độc lập trong `data/auth-config.json`. Khi cả hai tắt, editor mở thẳng và chip header ẩn; bật một trong hai trong **Cài đặt → Dữ liệu → Bảo mật**. Trúng token hoặc password đang bật là vào.
+- **Khóa Password.** Thêm bao nhiêu password cũng được, độ dài từ 1 ký tự; chỉ lưu hash PBKDF2-SHA256 + salt (200.000 vòng). Nhiều password mở khóa song song; phiên ngắn nằm trong `sessionStorage`, reload giữ còn đóng tab xóa. `LCIM_SESSION_TTL` chỉnh thời hạn.
+- **Khóa Token.** Khi bật, hộp thoại hiện token, tệp lưu, route được bảo vệ và link `#token=`; khi tắt phải qua modal cảnh báo rủi ro.
+- **Khôi phục ngoại tuyến.** `Reset-Auth.bat` xóa `auth-config.json` ở runtime và source; kiểm tra mtime đưa cả hai khóa về tắt ngay, không cần restart ComfyUI. Thẻ khôi phục liệt kê trạng thái token và tên password, không in password.
+- **Sửa tương thích.** `mobile_security_token_info` chỉ trả 403 cho client chưa xác thực, nên người đã bật Khóa Password trước vẫn xem/bật được Khóa Token sau đó.
+- **Token truy cập khi truy cập từ xa.** Lớp bảo vệ (`security.py`) che `/mobile/*` và các route ComfyUI mà editor dùng (`/prompt`, `/history`, `/queue`, `/upload/*`, `/view`, `/interrupt`, `/ws`). Loopback được miễn mặc định (`LCIM_AUTH_ALLOW_LOCALHOST=0` để bắt buộc). Token lấy từ `LCIM_AUTH_TOKEN` hoặc `data/auth-token.txt`, in một lần lúc khởi động. Client từ xa dùng `Authorization: Bearer`, `X-LCIM-Token` hoặc `?token=`; trình duyệt mở `.../mobile#token=<token>` một lần. Có rate-limit theo client (12/30/240 mỗi phút), khoá chống dò 5 phút, kiểm tra `Origin`/`Host`, giới hạn payload và `data/audit.log`.
 - **Bộ cài Windows dò phần cứng.** `Setup-Echapic-Art.bat` chạy `Install-Echapic-Art.ps1`, dò GPU/VRAM/RAM và ghi `editor-config.json`. Nếu runtime đã có `data/auth-token.txt`, bộ cài tái sử dụng token đó để cấu hình khớp server đang chạy. Windows là đường đã kiểm chứng; `launcher.py`/`install.sh` cho macOS/Linux mới kiểm tra cú pháp.
 - **Image-to-Image là dịch vụ cốt lõi.** README, trang giới thiệu, `PRODUCT.md`, `FEATURES.md` và README custom node nay đặt chỉnh sửa image-to-image cục bộ, riêng tư (mask inpaint, outpaint, khớp màu CIELAB) làm dịch vụ chính. SAM 3.1, BiRefNet, Tạo ảnh từ văn bản (`T`) và VLM là công cụ hỗ trợ.
 - **Benchmark thực tế trên RTX 3050 6 GB.** Image-to-image 512 px 78,5/112,2/150,9 s và 768 px 96,6/133,8/223,6 s (fast/balanced/max), mask inpaint 768 px 148,8 s, SAM 9,0 s, BiRefNet 4,6 s, kèm ảnh Trước/Sau. 1024 px max và cột 8–12 GB / 16+ GB ghi rõ là ước tính.
@@ -37,14 +47,19 @@ All notable changes to Echapic Art. Newest first. Each release is written **Engl
 
 - ControlNet Canny vẫn khóa (`controlnet_ready: false`); app giữ fallback `VAEEncode` + denoise thấp + prompt.
 - Không có PuLID/InstantID cho Qwen Image 2.1; giữ chủ thể bằng prompt/ảnh tham chiếu.
-- Token bảo vệ HTTP API, không bảo vệ tailnet; ComfyUI lõi vẫn không có đăng nhập và route ngoài phạm vi chưa xác thực.
+- Khóa bảo vệ HTTP API, không bảo vệ tailnet; ComfyUI lõi vẫn không có đăng nhập và route ngoài phạm vi chưa xác thực.
 - Vẫn bỏ qua CI (token GitHub thiếu scope `workflow`).
 
 ### 中文
 
-**端点认证、图像到图像重心、硬件感知安装器与实测基准。Beta 版；招募外部测试者。**
+**可选令牌锁与密码锁、多密码并行解锁、离线恢复、图像到图像重心、硬件感知安装器与实测基准。**
 
-- **远程访问令牌。** 新增防护（`security.py`）保护 `/mobile/*` 及编辑器使用的 ComfyUI 路由（`/prompt`、`/history`、`/queue`、`/upload/*`、`/view`、`/interrupt`、`/ws`）。回环默认免令牌（`LCIM_AUTH_ALLOW_LOCALHOST=0` 可强制）。令牌来自 `LCIM_AUTH_TOKEN` 或自动生成的 `data/auth-token.txt`，启动时打印一次。远程客户端使用 `Authorization: Bearer`、`X-LCIM-Token` 或 `?token=`；浏览器打开一次 `.../mobile#token=<token>` 后保存令牌并显示**解锁**对话框。包含按客户端限流（12/30/240 每分钟）、5 分钟防爆破锁定、`Origin`/`Host` 校验、载荷限制与 `data/audit.log`。
+- **两个可选锁，默认关闭。** 令牌锁与密码锁相互独立，保存在 `data/auth-config.json`。两者关闭时编辑器直接打开且顶部芯片隐藏；在**设置 → 数据 → 安全**中开启任一锁。任一已启用的令牌或密码均可进入。
+- **密码锁。** 可添加任意数量、任意长度（至少 1 字符）的密码，仅以加盐 PBKDF2-SHA256 哈希（200,000 次迭代）保存。多个密码并行解锁；短会话保存在 `sessionStorage`，刷新保留、关闭标签页清除。可用 `LCIM_SESSION_TTL` 调整时长。
+- **令牌锁。** 开启时先显示令牌、保存文件、受保护路由与可复制的 `#token=` 链接；关闭时需通过安全风险警告。
+- **离线恢复。** `Reset-Auth.bat` 删除运行时与源码中的 `auth-config.json`；mtime 检查让两个锁立即恢复关闭，无需重启 ComfyUI。恢复卡列出令牌状态与密码名称，从不打印密码。
+- **兼容修复。** `mobile_security_token_info` 仅对未认证客户端返回 403，因此先开启密码锁的用户之后仍可查看并开启令牌锁。
+- **远程访问令牌。** 防护（`security.py`）保护 `/mobile/*` 及编辑器使用的 ComfyUI 路由（`/prompt`、`/history`、`/queue`、`/upload/*`、`/view`、`/interrupt`、`/ws`）。回环默认免令牌（`LCIM_AUTH_ALLOW_LOCALHOST=0` 可强制）。令牌来自 `LCIM_AUTH_TOKEN` 或 `data/auth-token.txt`，启动时打印一次。远程客户端使用 `Authorization: Bearer`、`X-LCIM-Token` 或 `?token=`；浏览器打开一次 `.../mobile#token=<token>`。包含按客户端限流（12/30/240 每分钟）、5 分钟防爆破锁定、`Origin`/`Host` 校验、载荷限制与 `data/audit.log`。
 - **硬件感知 Windows 安装器。** `Setup-Echapic-Art.bat` 运行 `Install-Echapic-Art.ps1`，检测 GPU/显存/内存并写入 `editor-config.json`。若运行时已有 `data/auth-token.txt`，安装器复用它使配置与服务器一致。Windows 为实测路径；macOS/Linux 的 `launcher.py`/`install.sh` 仅做语法检查。
 - **图像到图像是核心服务。** README、落地页、`PRODUCT.md`、`FEATURES.md` 与自定义节点 README 现以本机私密图像到图像（遮罩重绘、扩图、CIELAB 配色）为主服务。SAM 3.1、BiRefNet、文字生成（`T`）与 VLM 为辅助工具。
 - **RTX 3050 6 GB 实测基准。** 图像到图像 512 px 78.5/112.2/150.9 s、768 px 96.6/133.8/223.6 s（fast/balanced/max），遮罩局部重绘 768 px 148.8 s，SAM 9.0 s，BiRefNet 4.6 s，附前后对比图。1024 px max 与 8–12 GB / 16+ GB 列标注为估计值。
@@ -54,7 +69,7 @@ All notable changes to Echapic Art. Newest first. Each release is written **Engl
 
 - ControlNet Canny 仍锁定（`controlnet_ready: false`）；应用保留 `VAEEncode` + 低 denoise + 提示词回退。
 - Qwen Image 2.1 没有 PuLID/InstantID；用提示词/参考图保持一致性。
-- 令牌保护 HTTP API，不保护 tailnet；ComfyUI 核心仍没有登录，未覆盖路由仍未认证。
+- 锁保护 HTTP API，不保护 tailnet；ComfyUI 核心仍没有登录，未覆盖路由仍未认证。
 - 仍跳过 CI（GitHub token 缺少 `workflow` scope）。
 
 ---

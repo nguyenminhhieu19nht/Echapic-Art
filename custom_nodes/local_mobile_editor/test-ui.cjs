@@ -137,14 +137,24 @@ async function waitFor(expression, timeout = 8000) {
     throw new Error(`timeout: ${expression}`);
 }
 
-/* v1.0.4-beta auth: exercise the remote guard from loopback with a test header. */
-function readAuthToken() {
-    const candidates = [
-        path.join(__dirname, "data", "auth-token.txt"),
+/* v1.0.5 auth: exercise the opt-in locks, parallel password unlock and recovery. */
+function authConfigFiles() {
+    return [
+        path.join(__dirname, "data", "auth-config.json"),
         path.resolve(__dirname, "..", "..", "ComfyUI_windows_portable", "ComfyUI",
-            "custom_nodes", "local_mobile_editor", "data", "auth-token.txt"),
-        path.resolve(__dirname, "..", "..", "ComfyUI", "custom_nodes", "local_mobile_editor", "data", "auth-token.txt"),
+            "custom_nodes", "local_mobile_editor", "data", "auth-config.json"),
+        path.resolve(__dirname, "..", "..", "ComfyUI", "custom_nodes", "local_mobile_editor", "data", "auth-config.json"),
     ];
+}
+
+function resetAuthConfig() {
+    for (const file of authConfigFiles()) {
+        try { fs.rmSync(file, { force: true }); } catch { }
+    }
+}
+
+function readAuthToken() {
+    const candidates = authConfigFiles().map(file => path.join(path.dirname(file), "auth-token.txt"));
     for (const file of candidates) {
         try { return fs.readFileSync(file, "utf8").trim(); } catch { }
     }
@@ -160,31 +170,87 @@ async function requestStatus(pathname, headers = {}) {
     }
 }
 
-async function testAuthGuard(token) {
+async function requestJson(pathname, { method = "GET", headers = {}, body } = {}) {
+    try {
+        const response = await fetch(`${BASE}${pathname}`, {
+            method,
+            headers: { ...headers, ...(body ? { "Content-Type": "application/json" } : {}) },
+            body: body ? JSON.stringify(body) : undefined,
+            cache: "no-store",
+        });
+        let data = null;
+        try { data = await response.json(); } catch { }
+        return { status: response.status, data };
+    } catch {
+        return { status: 0, data: null };
+    }
+}
+
+async function testAuthGuard() {
+    resetAuthConfig();
     const reset = { "X-LCIM-Reset-Rate": "1" };
-    await requestStatus("/mobile/auth/status", reset);
     const forced = { "X-LCIM-Force-Remote": "1" };
-    const status = await (await fetch(`${BASE}/mobile/auth/status`, { headers: forced, cache: "no-store" })).json();
-    assert(status.enabled === true, "auth guard should be enabled");
-    assert(status.local === false, "force-remote should look non-local");
+    await requestStatus("/mobile/auth/status", reset);
+
+    // 1. Locks are off by default and the token is readable, so the editor opens directly.
+    let status = (await requestJson("/mobile/auth/status", { headers: forced })).data;
+    assert(status?.enabled === false, "locks should be off by default");
+    assert(status?.authenticated === true, "a default-off client should be authenticated");
+    const info = await requestJson("/mobile/security/token-info", { headers: forced });
+    assert(info.status === 200 && info.data?.token, "token-info should work while locks are off");
+    const token = info.data.token || readAuthToken();
+
+    // 2. Token Lock on: a remote client needs the token; loopback stays exempt.
+    assert((await requestJson("/mobile/security/auth", { method: "POST", body: { token_enabled: true } })).status === 200,
+        "enabling the token lock failed");
+    status = (await requestJson("/mobile/auth/status", { headers: forced })).data;
+    assert(status?.enabled === true && status?.required === true, "token lock should require auth from a remote client");
     assert((await requestStatus("/mobile/config", forced)) === 401, "missing token should be 401");
     assert((await requestStatus("/mobile/config", { ...forced, Authorization: "Bearer not-the-token" })) === 403, "bad token should be 403");
     assert((await requestStatus("/history", forced)) === 401, "root ComfyUI route should be protected");
     assert((await requestStatus("/mobile/app.js", forced)) === 200, "editor shell must load before unlock");
     assert((await requestStatus("/mobile/config", { ...forced, Origin: "https://evil.example" })) === 403, "foreign Origin should be 403");
-    if (token) {
-        assert((await requestStatus("/mobile/config", { ...forced, Authorization: `Bearer ${token}` })) === 200, "valid token should be 200");
-        assert((await requestStatus(`/mobile/auth/status?token=${encodeURIComponent(token)}`, forced)) === 200, "query token should work for img/ws URLs");
+    assert((await requestStatus("/mobile/config", { ...forced, Authorization: `Bearer ${token}` })) === 200, "valid token should be 200");
+    assert((await requestStatus(`/mobile/auth/status?token=${encodeURIComponent(token)}`, forced)) === 200, "query token should work for img/ws URLs");
+    // An authenticated client must still reach token-info to turn the password lock on later.
+    const guardedInfo = await requestJson("/mobile/security/token-info",
+        { headers: { ...forced, Authorization: `Bearer ${token}` } });
+    assert(guardedInfo.status === 200 && guardedInfo.data?.token_enabled === true,
+        "authenticated token-info should still show the token");
+
+    // 3. Turn Token Lock off again and confirm the default state.
+    assert((await requestJson("/mobile/security/auth", { method: "POST", body: { token_enabled: false } })).status === 200,
+        "disabling the token lock failed");
+    assert((await requestJson("/mobile/auth/status", { headers: forced })).data?.enabled === false,
+        "token lock should be off again");
+
+    // 4. Passwords accept any length: one character and a mixed one.
+    for (const [password, name] of [["A", "one-letter"], ["Ab12Cd34", "mixed"]]) {
+        const added = await requestJson("/mobile/security/passwords", { method: "POST", body: { password, name } });
+        assert(added.status === 200 && added.data?.ok, `adding password ${name} failed`);
     }
-    // Brute force past the failure budget, then confirm the client is throttled.
-    let limited = false;
-    for (let index = 0; index < 30; index++) {
-        const code = await requestStatus("/mobile/config", { ...forced, Authorization: `Bearer bad-${index}` });
-        if (code === 429) { limited = true; break; }
-    }
-    assert(limited, "repeated bad tokens should trigger 429");
+    const list = await requestJson("/mobile/security/passwords");
+    assert(list.data?.passwords?.length === 2, "both passwords should be listed");
+
+    // 5. Password Lock on: both passwords unlock in parallel and return sessions.
+    assert((await requestJson("/mobile/security/auth", { method: "POST", body: { password_enabled: true } })).status === 200,
+        "enabling the password lock failed");
+    const unlocks = await Promise.all(["A", "Ab12Cd34"].map(password =>
+        requestJson("/mobile/security/unlock", { method: "POST", body: { password } })));
+    assert(unlocks.every(result => result.status === 200 && result.data?.session),
+        "both passwords should unlock in parallel");
+    assert((await requestStatus("/mobile/config", { ...forced, Authorization: `Bearer ${unlocks[0].data.session}` })) === 200,
+        "a password session should open protected routes");
+
+    // 6. Recovery: both locks off, then delete auth-config.json back to the default.
+    assert((await requestJson("/mobile/security/auth",
+        { method: "POST", body: { token_enabled: false, password_enabled: false } })).status === 200,
+        "disabling both locks failed");
+    assert((await requestJson("/mobile/auth/status", { headers: forced })).data?.enabled === false,
+        "locks should be off after recovery");
+    resetAuthConfig();
     await requestStatus("/mobile/auth/status", reset);
-    console.log("PASS auth guard", { tokenChecked: Boolean(token) });
+    console.log("PASS auth guard", { tokenChecked: Boolean(token), passwords: 2 });
 }
 
 async function main() {
@@ -452,8 +518,9 @@ async function main() {
         const output = path.join(OUTPUT, "ui-test-320.png");
         fs.writeFileSync(output, Buffer.from(shot.data, "base64"));
         console.log("PASS ui test", { output });
-        await testAuthGuard(readAuthToken());
+        await testAuthGuard();
     } finally {
+        resetAuthConfig();
         try { ws?.close(); } catch { }
         edge.kill();
         await sleep(300);

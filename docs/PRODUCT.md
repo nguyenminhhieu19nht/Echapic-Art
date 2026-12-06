@@ -1,6 +1,6 @@
 # Echapic Art — Product Guide
 
-**Version 1.0.4-beta · 2026-12-07**
+**Version 1.0.5 · 2026-12-07**
 
 This is the detailed product document. For a quick scan, start with [`../README.md`](../README.md). For installation, see [`SETUP.md`](SETUP.md); for the feature/settings reference, [`FEATURES.md`](FEATURES.md); for screenshots, [`UI.md`](UI.md).
 
@@ -166,7 +166,13 @@ The app reads VRAM from `/system_stats` and applies a hardware tier once (resolu
 
 ### 7. Security and remote access
 
-ComfyUI has **no authentication**. The editor does not add a login layer. That is acceptable on `127.0.0.1`; it is dangerous the moment the port is reachable by another device.
+Since **v1.0.5** the editor ships two independent, opt-in locks. Both are **off by default**, so the editor opens directly and the header chip stays hidden. Turn either one on in **Settings → Data → Security**; any enabled token or password opens the editor, and remote clients otherwise get a 401/403.
+
+- **Token Lock** uses the startup token from `LCIM_AUTH_TOKEN` or `data/auth-token.txt`. Turning it on first shows the token, its file, a copyable `#token=` link and the protected routes.
+- **Password Lock** stores any number of passwords of any length as salted PBKDF2-SHA256 hashes. Several passwords unlock in parallel; the short session lives in `sessionStorage`, so a reload keeps it while closing the tab clears it.
+- **Reset-Auth.bat** deletes `auth-config.json` (runtime and source) and both locks return to off immediately thanks to the mtime check; no ComfyUI restart is needed. A recovery card lists token state and password names without printing the passwords.
+
+**ComfyUI core still has no login and the locks cover only `/mobile/*` plus the ComfyUI routes the editor uses.** Uncovered routes remain unauthenticated. Keep the server on `127.0.0.1`; for phone access use Tailscale Serve only.
 
 **Safe remote access**
 
@@ -175,7 +181,7 @@ ComfyUI has **no authentication**. The editor does not add a login layer. That i
 3. Open `https://<machine>.<tailnet>.ts.net/mobile`.
 4. `tailscale serve --https=443 off` when finished.
 
-**Never** use `--listen 0.0.0.0`, router port forwarding or `tailscale funnel`. Anyone who reaches the UI can read inputs/results, submit jobs and execute Python through custom nodes — effectively **RCE** on your PC. Keep device approval/ACLs on, use a separate Windows user or VM for untrusted access, and run `Remote-Access-Off.bat` when finished.
+**Never** use `--listen 0.0.0.0`, router port forwarding or `tailscale funnel`. Anyone who reaches an uncovered route can read inputs/results, submit jobs and execute Python through custom nodes — effectively **RCE** on your PC. Keep device approval/ACLs on, use a separate Windows user or VM for untrusted access, and run `Remote-Access-Off.bat` when finished.
 
 ### 8. Data locations
 
@@ -360,7 +366,13 @@ App đọc VRAM từ `/system_stats`, áp hồ sơ phần cứng một lần (đ
 
 ### 7. Bảo mật và truy cập từ xa
 
-ComfyUI **không có xác thực**. Editor không thêm lớp đăng nhập. Điều đó ổn trên `127.0.0.1`; nguy hiểm ngay khi cổng tiếp cận được từ thiết bị khác.
+Từ **v1.0.5**, editor có hai khóa độc lập, tuỳ chọn. Cả hai **mặc định tắt**, nên editor mở thẳng và chip header bị ẩn. Bật một trong hai trong **Cài đặt → Dữ liệu → Bảo mật**; trúng token hoặc password đang bật là vào, còn client từ xa không có sẽ nhận 401/403.
+
+- **Khóa Token** dùng token lúc khởi động từ `LCIM_AUTH_TOKEN` hoặc `data/auth-token.txt`. Khi bật, hộp thoại hiện token, tệp lưu, link `#token=` để sao chép và các route được bảo vệ.
+- **Khóa Password** lưu bao nhiêu password cũng được, độ dài tự do, dưới dạng hash PBKDF2-SHA256 kèm salt. Nhiều password mở khóa song song; phiên ngắn nằm trong `sessionStorage`, reload vẫn giữ còn đóng tab thì xóa.
+- **Reset-Auth.bat** xóa `auth-config.json` (runtime và source) và cả hai khóa về tắt ngay nhờ kiểm tra mtime; không cần khởi động lại ComfyUI. Thẻ khôi phục liệt kê trạng thái token và tên password mà không in password.
+
+**ComfyUI lõi vẫn không có đăng nhập và khóa chỉ phủ `/mobile/*` cùng các route ComfyUI mà editor dùng.** Route ngoài phạm vi vẫn chưa xác thực. Giữ server trên `127.0.0.1`; truy cập điện thoại chỉ dùng Tailscale Serve.
 
 **Cách an toàn**
 
@@ -369,7 +381,7 @@ ComfyUI **không có xác thực**. Editor không thêm lớp đăng nhập. Đi
 3. Mở `https://<may>.<tailnet>.ts.net/mobile`.
 4. Xong thì `tailscale serve --https=443 off`.
 
-**Tuyệt đối không** dùng `--listen 0.0.0.0`, mở cổng router hoặc Funnel. Ai vào được UI có thể đọc ảnh, gửi job và chạy Python qua custom node — tức **RCE** trên PC. Dùng ACL tailnet, thiết bị tin cậy và user/VM riêng nếu cần.
+**Tuyệt đối không** dùng `--listen 0.0.0.0`, mở cổng router hoặc Funnel. Ai vào được route ngoài phạm vi có thể đọc ảnh, gửi job và chạy Python qua custom node — tức **RCE** trên PC. Dùng ACL tailnet, thiết bị tin cậy và user/VM riêng nếu cần.
 
 ### 8. Vị trí dữ liệu
 
@@ -554,7 +566,13 @@ ComfyUI 127.0.0.1:8188
 
 ### 7. 安全与远程访问
 
-ComfyUI **没有身份验证**，编辑器也没有额外登录层。在 `127.0.0.1` 上可以接受；一旦端口可被其他设备访问就危险。
+自 **v1.0.5** 起，编辑器提供两个独立的可选锁，二者**默认关闭**，因此编辑器直接打开且顶部芯片隐藏。在**设置 → 数据 → 安全**中开启任一锁；任一已启用的令牌或密码均可进入，否则远程客户端会收到 401/403。
+
+- **令牌锁**使用启动令牌，来自 `LCIM_AUTH_TOKEN` 或 `data/auth-token.txt`。开启时会先显示令牌、保存文件、可复制的 `#token=` 链接与受保护路由。
+- **密码锁**可保存任意数量、任意长度的密码，仅以加盐 PBKDF2-SHA256 哈希存储。多个密码可并行解锁；短会话保存在 `sessionStorage`，刷新保留，关闭标签页清除。
+- **Reset-Auth.bat** 删除 `auth-config.json`（运行时与源码），依靠 mtime 检查让两个锁立即恢复关闭，无需重启 ComfyUI。恢复卡列出令牌状态与密码名称，但不打印密码。
+
+**ComfyUI 核心仍没有登录，锁只覆盖 `/mobile/*` 及编辑器使用的 ComfyUI 路由。** 未覆盖路由仍未认证。请让服务器只监听 `127.0.0.1`；手机访问只用 Tailscale Serve。
 
 **安全做法**
 
@@ -563,7 +581,7 @@ ComfyUI **没有身份验证**，编辑器也没有额外登录层。在 `127.0.
 3. 打开 `https://<machine>.<tailnet>.ts.net/mobile`。
 4. 用完执行 `tailscale serve --https=443 off`。
 
-**绝不**使用 `--listen 0.0.0.0`、路由器端口转发或 Funnel。能访问界面的人可以读取图片、提交任务并通过自定义节点执行 Python，等同于 PC 上的 **RCE**。请使用 tailnet ACL、可信设备，必要时用独立 Windows 用户或虚拟机。
+**绝不**使用 `--listen 0.0.0.0`、路由器端口转发或 Funnel。能访问未覆盖路由的人可以读取图片、提交任务并通过自定义节点执行 Python，等同于 PC 上的 **RCE**。请使用 tailnet ACL、可信设备，必要时用独立 Windows 用户或虚拟机。
 
 ### 8. 数据位置
 

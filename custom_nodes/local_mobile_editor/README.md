@@ -1,6 +1,6 @@
 # Echapic Art — `local_mobile_editor`
 
-> Version **1.0.4-beta** (2026-12-07). This custom node serves the `/mobile` PWA (alias `/editor`) and the JSON routes used by the editor. Its core service is local, private **image-to-image** editing; SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools.
+> Version **1.0.5** (2026-12-07). This custom node serves the `/mobile` PWA (alias `/editor`) and the JSON routes used by the editor. Its core service is local, private **image-to-image** editing; SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools. Two opt-in locks (Token Lock, Password Lock) are off by default.
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 
@@ -17,6 +17,7 @@ This node serves local, private **image-to-image** editing as the core service; 
 - Adds VLM analysis, forecast, autotune, review, reports, recipes and the run journal.
 - Adds SAM 3.1 mask, BiRefNet cutout, VRAM release, maintenance cleanup and privacy purge routes.
 - Keeps records in `data/` (ignored by Git): `run-journal.jsonl`, `reports.jsonl`.
+- Adds opt-in Token Lock and Password Lock routes (`/mobile/security/*`), with `auth-config.json` and `auth-token.txt` in `data/`. Both locks are off by default; `Reset-Auth.bat` deletes the config.
 
 ### Routes
 
@@ -24,6 +25,12 @@ This node serves local, private **image-to-image** editing as the core service; 
 |---|---|---|
 | GET | `/mobile`, `/editor` | PWA |
 | GET | `/mobile/config` | Version, VLM state, tools, hardware, presets, ControlNet readiness |
+| GET | `/mobile/auth/status` | Public lock state for the gate |
+| GET | `/mobile/security/token-info` | Token and lock state (authenticated or locks off) |
+| POST | `/mobile/security/auth` | Toggle Token Lock / Password Lock |
+| GET/POST | `/mobile/security/passwords*` | List, add, update, delete passwords |
+| POST | `/mobile/security/unlock` | Password → short-lived session token |
+| GET | `/mobile/security/recovery` | Token state and password names for the recovery card |
 | GET | `/mobile/tools` | SAM/BiRefNet/ControlNet availability |
 | GET | `/mobile/hardware` | VRAM tier |
 | GET | `/mobile/recipes` | High-scoring journal runs |

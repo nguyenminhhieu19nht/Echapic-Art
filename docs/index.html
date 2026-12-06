@@ -32,14 +32,14 @@
     "isAccessibleForFree": true,
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "license": "https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/LICENSE",
-    "softwareVersion": "1.0.4-beta",
+    "softwareVersion": "1.0.5",
     "featureList": [
       "Local private image-to-image editing on the user's own PC",
       "Offline editing after setup",
       "Mask inpaint, outpainting and CIELAB colour matching that keeps the source detail",
       "SAM 3.1 object selection and BiRefNet background removal as supporting tools",
       "Text-to-image with Qwen Image 2.1 as a supporting mode",
-      "Optional private phone access over Tailscale with an access token",
+      "Optional private phone access over Tailscale with opt-in Token Lock or Password Lock",
       "No cloud image API by default"
     ]
   }
@@ -67,7 +67,7 @@
       {
         "@type": "Question",
         "name": "Is remote access safe?",
-        "acceptedAnswer": { "@type": "Answer", "text": "Use Tailscale Serve inside your tailnet only. ComfyUI has no login, so anyone who can reach it can run jobs and custom-node Python. Never use Funnel, port forwarding or --listen 0.0.0.0. Restrict access with tailnet ACLs and turn Serve off when finished." }
+        "acceptedAnswer": { "@type": "Answer", "text": "Use Tailscale Serve inside your tailnet only. Echapic Art v1.0.5 adds two opt-in locks, Token Lock and Password Lock, both off by default; turn one on in Settings when the editor must be reachable from another device. ComfyUI core has no login, so anyone who reaches an uncovered route can run jobs and custom-node Python. Never use Funnel, port forwarding or --listen 0.0.0.0. Restrict access with tailnet ACLs and turn Serve off when finished." }
       }
     ]
   }
@@ -87,9 +87,9 @@
 <body>
   <header>
     <h1>Echapic Art <span class="badge">Beta</span></h1>
-    <p><strong>Local, private image-to-image photo editor for Windows.</strong> Version 1.0.4-beta.</p>
+    <p><strong>Local, private image-to-image photo editor for Windows.</strong> Version 1.0.5.</p>
     <nav aria-label="Language"><a href="#en">English</a> · <a href="#vi" lang="vi">Tiếng Việt</a> · <a href="#zh" lang="zh">中文</a></nav>
-    <p class="beta-banner"><strong>Beta v1.0.4-beta.</strong> This release makes local, private image-to-image the core service, adds an access-token layer for remote use and a hardware-aware Windows installer. <strong>Testers wanted:</strong> run one real edit and <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/issues">send feedback on GitHub Issues</a>.</p>
+    <p class="beta-banner"><strong>Beta v1.0.5.</strong> This release adds two opt-in locks — Token Lock and Password Lock, both off by default — with offline recovery through <code>Reset-Auth.bat</code>. Local, private image-to-image stays the core service. <strong>Testers wanted:</strong> run one real edit and <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/issues">send feedback on GitHub Issues</a>.</p>
   </header>
   <main>
     <section id="en" aria-labelledby="en-title">
@@ -99,11 +99,11 @@
       <ul>
         <li><strong>On your PC:</strong> the editor, ComfyUI, Qwen Image 2.1, SAM 3.1 and BiRefNet run locally on a compatible NVIDIA GPU.</li>
         <li><strong>Offline after setup:</strong> the first install and model download need Internet; day-to-day editing does not.</li>
-        <li><strong>Phone access, still local:</strong> the phone sends a request and the selected image to your PC over a private Tailscale link, unlocking with the access token. The PC does the work and stores the result. The model does <em>not</em> run on the phone.</li>
+        <li><strong>Phone access, still local:</strong> the phone sends a request and the selected image to your PC over a private Tailscale link, unlocking with the Token Lock or a saved password when one is enabled. The PC does the work and stores the result. The model does <em>not</em> run on the phone.</li>
         <li><strong>Four modes:</strong> Manual, Direct, Automatic and Text-to-Image — one badge, one mental model, with image-to-image in Manual, Direct and Automatic.</li>
       </ul>
       <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">Product guide</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Setup</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Features</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Interface</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Security</a></p>
-      <p class="note"><strong>Remote access:</strong> Echapic Art v1.0.4-beta requires an access token for remote clients and adds rate limits, but ComfyUI core still has no login. Use Tailscale Serve only, never Funnel or port forwarding. Anyone who reaches an uncovered route can read images, submit jobs and run Python through custom nodes.</p>
+      <p class="note"><strong>Remote access:</strong> Echapic Art v1.0.5 ships Token Lock and Password Lock, both off by default. Turn one on in Settings when the editor must be reachable from another device; both add rate limits, but ComfyUI core still has no login. Use Tailscale Serve only, never Funnel or port forwarding. Anyone who reaches an uncovered route can read images, submit jobs and run Python through custom nodes.</p>
     </section>
 
     <section id="vi" lang="vi" aria-labelledby="vi-title">
@@ -113,11 +113,11 @@
       <ul>
         <li><strong>Trên PC của bạn:</strong> giao diện, ComfyUI, Qwen Image 2.1, SAM 3.1 và BiRefNet chạy cục bộ trên GPU NVIDIA tương thích.</li>
         <li><strong>Ngoại tuyến sau khi cài:</strong> lần cài đặt và tải model đầu tiên cần Internet; chỉnh ảnh hằng ngày thì không.</li>
-        <li><strong>Truy cập từ điện thoại vẫn là cục bộ:</strong> điện thoại gửi yêu cầu và ảnh đã chọn đến PC qua Tailscale riêng, mở khoá bằng token truy cập. PC xử lý và lưu kết quả. Model <em>không</em> chạy trên điện thoại.</li>
+        <li><strong>Truy cập từ điện thoại vẫn là cục bộ:</strong> điện thoại gửi yêu cầu và ảnh đã chọn đến PC qua Tailscale riêng, mở khoá bằng Khóa Token hoặc password đã lưu khi bật. PC xử lý và lưu kết quả. Model <em>không</em> chạy trên điện thoại.</li>
         <li><strong>Bốn chế độ:</strong> Thủ công, Trực tiếp, Tự động và Tạo từ văn bản — một huy hiệu, một cách hiểu; image-to-image nằm trong Thủ công, Trực tiếp và Tự động.</li>
       </ul>
       <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">Hướng dẫn sản phẩm</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Cài đặt</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Tính năng</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Giao diện</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Bảo mật</a></p>
-      <p class="note"><strong>Truy cập từ xa:</strong> Echapic Art v1.0.4-beta yêu cầu token với client từ xa và thêm rate-limit, nhưng ComfyUI lõi vẫn không có đăng nhập. Chỉ dùng Tailscale Serve, không Funnel, không mở cổng. Ai vào được route ngoài phạm vi có thể đọc ảnh, gửi job và chạy Python qua custom node.</p>
+      <p class="note"><strong>Truy cập từ xa:</strong> Echapic Art v1.0.5 có Khóa Token và Khóa Password, cả hai mặc định tắt. Bật một trong hai trong Cài đặt khi cần truy cập từ thiết bị khác; cả hai đều thêm rate-limit, nhưng ComfyUI lõi vẫn không có đăng nhập. Chỉ dùng Tailscale Serve, không Funnel, không mở cổng. Ai vào được route ngoài phạm vi có thể đọc ảnh, gửi job và chạy Python qua custom node.</p>
     </section>
 
     <section id="zh" lang="zh" aria-labelledby="zh-title">
@@ -127,11 +127,11 @@
       <ul>
         <li><strong>在你的 PC 上：</strong>编辑器、ComfyUI、Qwen Image 2.1、SAM 3.1 与 BiRefNet 都在兼容的 NVIDIA GPU 上本地运行。</li>
         <li><strong>安装后离线：</strong>首次安装与下载模型需要网络；日常修图不需要。</li>
-        <li><strong>手机访问仍是本地：</strong>手机通过私有 Tailscale 把请求和所选图片发到 PC，并用访问令牌解锁。PC 处理并保存结果。模型<em>不</em>在手机上运行。</li>
+        <li><strong>手机访问仍是本地：</strong>手机通过私有 Tailscale 把请求和所选图片发到 PC，开启时用令牌锁或已保存密码解锁。PC 处理并保存结果。模型<em>不</em>在手机上运行。</li>
         <li><strong>四种模式：</strong>手动、直接、自动、文字生成——一个徽标，一种心智模型；图像到图像位于手动、直接与自动模式。</li>
       </ul>
       <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">产品指南</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">安装</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">功能</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">界面</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">安全</a></p>
-      <p class="note"><strong>远程访问：</strong>Echapic Art v1.0.4-beta 要求远程客户端携带访问令牌并增加限流，但 ComfyUI 核心仍没有登录。只用 Tailscale Serve，不要 Funnel 或端口转发。能访问未覆盖路由的人可以读取图片、提交任务并通过自定义节点执行 Python。</p>
+      <p class="note"><strong>远程访问：</strong>Echapic Art v1.0.5 提供令牌锁与密码锁，二者默认关闭。需要从其他设备访问时在设置中开启任一锁；两者都会增加限流，但 ComfyUI 核心仍没有登录。只用 Tailscale Serve，不要 Funnel 或端口转发。能访问未覆盖路由的人可以读取图片、提交任务并通过自定义节点执行 Python。</p>
     </section>
   </main>
   <footer>

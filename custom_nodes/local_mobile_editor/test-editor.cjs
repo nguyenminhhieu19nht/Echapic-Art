@@ -48,6 +48,18 @@ async function uploadFixture() {
     return data.subfolder ? `${data.subfolder}/${data.name}` : data.name;
 }
 
+function resetAuthConfig() {
+    const candidates = [
+        path.join(__dirname, "data", "auth-config.json"),
+        path.resolve(__dirname, "..", "..", "ComfyUI_windows_portable", "ComfyUI",
+            "custom_nodes", "local_mobile_editor", "data", "auth-config.json"),
+        path.resolve(__dirname, "..", "..", "ComfyUI", "custom_nodes", "local_mobile_editor", "data", "auth-config.json"),
+    ];
+    for (const file of candidates) {
+        try { fs.rmSync(file, { force: true }); } catch { }
+    }
+}
+
 const TRACE_ROLES = JSON.stringify([
     { role: "analyst", status: "done", ms: 2100, input: "User edit request:\nCombine the originals", output: "{}",
         reasoning: "The sofa is the clearest target.",
@@ -91,6 +103,9 @@ function mockSource(fixture) {
         '  const json = value => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });',
         "  window.fetch = async (input, init) => {",
         '    const url = typeof input === "string" ? input : input.url;',
+        '    if (url.includes("/mobile/auth/status") && sessionStorage.getItem("__lcimForceGate") === "1") {',
+        '      const session = sessionStorage.getItem("lcim-auth-session-v1") || "";',
+        '      return json({ enabled: true, required: !session, local: false, authenticated: Boolean(session), token_enabled: false, password_enabled: true, password_count: 1, auth_env_locked: false, source: "file" }); }',
         '    if (url.includes("/mobile/config")) return json({ vlm_enabled: true, vlm_thinking: true, translate: true, presets: ["balanced","anatomy","lighting","strict","clean"], base_model: true, controlnet: [], lineart: true, vlm_timeout: 45, forecast: true, mask: true });',
         '    if (url.includes("/mobile/vlm-forecast")) {',
         '      window.__forecastRequests = (window.__forecastRequests || 0) + 1;',
@@ -187,6 +202,81 @@ async function count(selector) {
     return evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
 }
 
+/* v1.0.5 UI: default-open, Token Lock info sheet, risk warning, password unlock
+   and the sessionStorage session that survives a reload. Runs once (1280px). */
+async function testSecurityUi() {
+    // Default: locks off, so no gate and no header chip.
+    assert((await evaluate("document.querySelector('#auth-dialog').open")) === false, "auth dialog should stay closed by default");
+    assert((await evaluate("document.querySelector('#auth-chip').hidden")) === true, "auth chip should stay hidden by default");
+
+    // Settings -> Data -> Security: turning on Token Lock shows the info sheet first.
+    await click("#settings-open");
+    await waitFor("document.querySelector('#settings-dialog').open");
+    await click('.settings-nav button[data-panel="data"]');
+    await waitFor("document.querySelector('#security-group') && !document.querySelector('#security-group').closest('.settings-panel').hidden");
+    await evaluate("window.__oldEditorDocument = true");
+    await setChecked("#set-token-lock", true);
+    await waitFor("document.querySelector('#token-info-dialog').open", 6000, "token info dialog");
+    assert((await text("#token-info-value")).trim().length > 0, "token info dialog did not show the token");
+    assert((await text("#token-info-link")).includes("#token="), "token info dialog did not build the unlock link");
+    await click("#token-info-enable");
+    await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')", 15000, "reload after enabling the token lock");
+    await waitFor("!document.querySelector('#auth-chip').hidden", 6000, "auth chip after enabling the token lock");
+    assert(/Unlocked/i.test(await text("#auth-chip")), "loopback should read Unlocked after enabling the token lock");
+
+    // Turning it off again must pass through the security risk warning.
+    await click("#settings-open");
+    await waitFor("document.querySelector('#settings-dialog').open");
+    await click('.settings-nav button[data-panel="data"]');
+    await evaluate("window.__oldEditorDocument = true");
+    await setChecked("#set-token-lock", false);
+    await waitFor("document.querySelector('#confirm-dialog').open", 6000, "security risk warning");
+    assert(/risk warning/i.test(await text("#confirm-title")), "risk warning title missing");
+    await click("#confirm-ok");
+    await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')", 15000, "reload after disabling the token lock");
+    assert((await evaluate("document.querySelector('#auth-chip').hidden")) === true, "auth chip should hide once both locks are off");
+
+    // Add a password, then turn on the password lock for the gate test.
+    await click("#settings-open");
+    await waitFor("document.querySelector('#settings-dialog').open");
+    await click('.settings-nav button[data-panel="data"]');
+    await click("#password-add");
+    await waitFor("document.querySelector('#password-dialog').open", 6000, "password dialog");
+    await setValue("#password-name", "phone");
+    await setValue("#password-value", "Ab12Cd34");
+    await click("#password-save");
+    await waitFor("!document.querySelector('#password-dialog').open", 6000, "password saved");
+    await waitFor("document.querySelectorAll('#password-list .password-row').length === 1", 6000, "password row");
+    await setChecked("#set-password-lock", true);
+    await waitFor("/On:/.test(document.querySelector('#password-lock-state').textContent)", 6000, "password lock on");
+    await click("#settings-done");
+    await waitFor("!document.querySelector('#settings-dialog').open");
+
+    // Pretend this loopback browser is remote: the gate shows only the password block.
+    await evaluate("sessionStorage.setItem('__lcimForceGate', '1')");
+    await evaluate("window.__oldEditorDocument = true");
+    await send("Page.reload");
+    await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')", 15000, "reload into the auth gate");
+    await waitFor("document.querySelector('#auth-dialog').open", 8000, "password gate");
+    assert((await evaluate("document.querySelector('#auth-token-block').hidden")) === true, "token block should be hidden when only the password lock is on");
+    assert((await evaluate("document.querySelector('#auth-password-block').hidden")) === false, "password block should be visible");
+    await setValue("#auth-password", "Ab12Cd34");
+    await evaluate("window.__oldEditorDocument = true");
+    await click("#auth-password-save");
+    await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')", 15000, "reload after password unlock");
+    assert((await evaluate("Boolean(sessionStorage.getItem('lcim-auth-session-v1'))")) === true, "password session was not kept in sessionStorage");
+    assert((await evaluate("document.querySelector('#auth-dialog').open")) === false, "gate should close after unlocking");
+    assert(/Unlocked/i.test(await text("#auth-chip")), "chip should read Unlocked after a password unlock");
+
+    // Cleanup: back to the default-off state for the rest of the suite.
+    await evaluate("sessionStorage.removeItem('__lcimForceGate'); sessionStorage.removeItem('lcim-auth-session-v1'); localStorage.removeItem('lcim-auth-token-v1')");
+    resetAuthConfig();
+    await evaluate("window.__oldEditorDocument = true");
+    await send("Page.reload");
+    await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')", 15000, "reload after auth reset");
+    assert((await evaluate("document.querySelector('#auth-chip').hidden")) === true, "auth chip should hide after the reset");
+}
+
 async function main() {
     const fixture = await uploadFixture();
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "lcim-editor-"));
@@ -229,6 +319,7 @@ async function main() {
             await send("Page.reload");
             await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')");
             assert((await evaluate("document.documentElement.lang")) === "en", "default language is not English");
+            if (viewport.width === 1280) await testSecurityUi();
 
             // Settings: language + theme, persisted across reload.
             await click("#settings-open");
@@ -527,6 +618,7 @@ async function main() {
         assert(failed.length === 0, `page errors: ${failed.join(" | ")}`);
         console.log("PASS editor test");
     } finally {
+        resetAuthConfig();
         try { ws?.close(); } catch { }
         edge.kill();
         await sleep(300);

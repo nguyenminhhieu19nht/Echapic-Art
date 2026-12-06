@@ -1,4 +1,4 @@
-"""Authentication, rate limiting and request hardening for Echapic Art (v1.0.4-beta).
+"""Authentication, rate limiting and request hardening for Echapic Art (v1.0.5).
 
 ComfyUI has no login: anyone who can reach the port can submit a graph and run
 Python through custom nodes. The editor serves /mobile/* from the same origin, so
@@ -7,16 +7,25 @@ a single guard has to cover the editor routes *and* the ComfyUI routes they touc
 
 Design
 ------
+* Two independent (opt-in) locks live in ``data/auth-config.json``:
+  ``token_enabled`` accepts the access token, ``password_enabled`` accepts any of
+  the saved PBKDF2 password hashes. Either one opens the editor.
+* When both switches are off the middleware lets every request through, so the
+  editor opens directly and the Locked/Unlocked chip stays hidden.
 * Loopback traffic keeps working untouched, so the desktop workflow and the CDP
   tests never need a token. A request counts as remote when the peer is not a
   loopback address, when a forwarding header is present (Tailscale Serve proxies
   from 127.0.0.1), or when the Host header is not a loopback name.
 * Remote requests need ``Authorization: Bearer <token>`` (or ``X-LCIM-Token``,
-  or ``?token=`` for `<img>`/WebSocket URLs, which cannot carry headers).
+  or ``?token=`` for `<img>`/WebSocket URLs, which cannot carry headers). A
+  password unlock returns a short-lived session token the client keeps in
+  ``sessionStorage`` so a reload keeps the session but closing the tab does not.
 * The token comes from ``LCIM_AUTH_TOKEN`` or a generated
   ``data/auth-token.txt`` printed once on startup.
 * Heavy GPU/VLM routes are rate limited per client, and repeated bad tokens lock
   the client out for a while. Failures are appended to ``data/audit.log``.
+* The config file is stat'ed on every request: editing or deleting it from
+  outside (``Reset-Auth.bat``) takes effect immediately, no restart needed.
 
 Environment switches (all optional)
 -----------------------------------
@@ -27,10 +36,14 @@ LCIM_ALLOWED_ORIGINS=a,b          extra allowed origins for cross-origin calls
 LCIM_HEAVY_PER_MIN=12             heavy-route requests per minute per client
 LCIM_UPLOAD_PER_MIN=30            uploads per minute per client
 LCIM_READ_PER_MIN=240             other requests per minute per client
+LCIM_SESSION_TTL=43200            password-unlock session lifetime, seconds
 """
 
 from __future__ import annotations
 
+import base64
+import copy
+import hashlib
 import json
 import logging
 import os
@@ -47,7 +60,13 @@ from server import PromptServer
 FILES = Path(__file__).resolve().parent
 DATA = FILES / "data"
 TOKEN_FILE = DATA / "auth-token.txt"
+CONFIG_FILE = DATA / "auth-config.json"
 AUDIT_FILE = DATA / "audit.log"
+
+DEFAULT_CONFIG = {"token_enabled": False, "password_enabled": False, "passwords": []}
+PBKDF2_ITERATIONS = 200_000
+PASSWORD_MAX_LENGTH = 512
+PASSWORD_NAME_MAX = 60
 
 AUDIT_MAX_BYTES = 256 * 1024
 AUDIT_KEEP_BYTES = 64 * 1024
@@ -69,6 +88,9 @@ PUBLIC_EXACT = {
     "/mobile/workflow.json",
     "/mobile/manifest.webmanifest",
     "/mobile/sw.js",
+    "/mobile/auth/status",
+    "/mobile/security/token-info",
+    "/mobile/security/unlock",
 }
 PUBLIC_PREFIXES = ("/mobile/icons/", "/mobile/auth/")
 
@@ -105,12 +127,115 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
-def auth_enabled() -> bool:
+def _auth_switch() -> bool:
+    """LCIM_AUTH=off is the master kill switch for the whole guard."""
     return _flag("LCIM_AUTH", True)
+
+
+def auth_env_locked() -> bool:
+    """True when an environment variable forces authentication off."""
+    raw = _env("LCIM_AUTH")
+    return bool(raw) and raw.lower() in ("0", "off", "false", "no", "disabled")
+
+
+def auth_enabled() -> bool:
+    """True only when one of the two configured locks is on."""
+    if not _auth_switch():
+        return False
+    config = read_config()
+    return bool(config["token_enabled"] or config["password_enabled"])
 
 
 def allow_localhost() -> bool:
     return _flag("LCIM_AUTH_ALLOW_LOCALHOST", True)
+
+
+_config_lock = threading.Lock()
+_config_cache: dict | None = None
+_config_stamp: int | None = None
+
+
+def _clean_name(value) -> str:
+    text = " ".join(str(value or "").split())
+    return text[:PASSWORD_NAME_MAX]
+
+
+def _sanitize_config(raw) -> dict:
+    config = copy.deepcopy(DEFAULT_CONFIG)
+    if not isinstance(raw, dict):
+        return config
+    config["token_enabled"] = bool(raw.get("token_enabled"))
+    config["password_enabled"] = bool(raw.get("password_enabled"))
+    entries = []
+    for item in raw.get("passwords") or []:
+        if not isinstance(item, dict):
+            continue
+        salt = str(item.get("salt") or "").strip()
+        digest = str(item.get("hash") or "").strip()
+        if not salt or not digest:
+            continue
+        entries.append({
+            "id": str(item.get("id") or secrets.token_hex(6)),
+            "name": _clean_name(item.get("name")),
+            "salt": salt,
+            "hash": digest,
+            "created": str(item.get("created") or ""),
+        })
+    config["passwords"] = entries
+    return config
+
+
+def read_config() -> dict:
+    """Load data/auth-config.json, re-reading it whenever its mtime changes."""
+    global _config_cache, _config_stamp
+    try:
+        stamp = CONFIG_FILE.stat().st_mtime_ns
+    except OSError:
+        stamp = None
+    with _config_lock:
+        if stamp is not None and _config_cache is not None and stamp == _config_stamp:
+            return copy.deepcopy(_config_cache)
+        raw = None
+        if stamp is not None:
+            try:
+                raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raw = None
+        config = _sanitize_config(raw) if raw is not None else copy.deepcopy(DEFAULT_CONFIG)
+        _config_cache = config
+        _config_stamp = stamp
+        return copy.deepcopy(config)
+
+
+def write_config(config: dict) -> dict:
+    """Atomically save the config so external edits and resets stay simple."""
+    global _config_cache, _config_stamp
+    clean = _sanitize_config(config)
+    with _config_lock:
+        try:
+            DATA.mkdir(parents=True, exist_ok=True)
+            temp = CONFIG_FILE.with_suffix(".json.tmp")
+            temp.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+            os.replace(temp, CONFIG_FILE)
+        except OSError as error:
+            logging.warning("LCIM auth config cannot be written: %s", error)
+            return clean
+        _config_cache = clean
+        try:
+            _config_stamp = CONFIG_FILE.stat().st_mtime_ns
+        except OSError:
+            _config_stamp = None
+    return copy.deepcopy(clean)
+
+
+def _ensure_config_file() -> None:
+    if CONFIG_FILE.exists():
+        return
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+        CONFIG_FILE.write_text(json.dumps(DEFAULT_CONFIG, indent=2), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _load_token() -> tuple[str, str]:
@@ -136,6 +261,178 @@ def _load_token() -> tuple[str, str]:
 
 
 TOKEN, TOKEN_SOURCE = _load_token()
+
+_ensure_config_file()
+
+_session_lock = threading.Lock()
+_sessions: dict[str, float] = {}
+
+
+def _session_ttl() -> float:
+    try:
+        return max(60.0, float(_env("LCIM_SESSION_TTL", "43200")))
+    except ValueError:
+        return 43200.0
+
+
+def session_ttl() -> int:
+    return int(_session_ttl())
+
+
+def issue_session() -> tuple[str, int]:
+    token = secrets.token_urlsafe(24)
+    ttl = _session_ttl()
+    with _session_lock:
+        cutoff = _now()
+        for key, expiry in list(_sessions.items()):
+            if expiry <= cutoff:
+                _sessions.pop(key, None)
+        _sessions[token] = cutoff + ttl
+    return token, int(ttl)
+
+
+def session_valid(token: str) -> bool:
+    if not token:
+        return False
+    with _session_lock:
+        expiry = _sessions.get(token)
+        if expiry is None:
+            return False
+        if expiry <= _now():
+            _sessions.pop(token, None)
+            return False
+        return True
+
+
+def _digest_password(password: str, salt: bytes) -> bytes:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+
+
+def password_matches(password: str, entry: dict) -> bool:
+    try:
+        salt = base64.b64decode(entry.get("salt") or "")
+        expected = base64.b64decode(entry.get("hash") or "")
+    except (ValueError, TypeError):
+        return False
+    if not salt or not expected:
+        return False
+    return secrets.compare_digest(_digest_password(password, salt), expected)
+
+
+def add_password(password: str, name: str = "") -> dict:
+    password = str(password or "")
+    if not password or len(password) > PASSWORD_MAX_LENGTH:
+        raise ValueError(f"password must be 1-{PASSWORD_MAX_LENGTH} characters")
+    salt = secrets.token_bytes(16)
+    entry = {
+        "id": secrets.token_hex(6),
+        "name": _clean_name(name),
+        "salt": base64.b64encode(salt).decode("ascii"),
+        "hash": base64.b64encode(_digest_password(password, salt)).decode("ascii"),
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    config = read_config()
+    config["passwords"].append(entry)
+    write_config(config)
+    return _public_password(entry)
+
+
+def update_password(entry_id: str, password: str | None = None, name: str | None = None) -> dict:
+    config = read_config()
+    for entry in config["passwords"]:
+        if entry["id"] != entry_id:
+            continue
+        if name is not None:
+            entry["name"] = _clean_name(name)
+        if password is not None:
+            password = str(password)
+            if not password or len(password) > PASSWORD_MAX_LENGTH:
+                raise ValueError(f"password must be 1-{PASSWORD_MAX_LENGTH} characters")
+            salt = secrets.token_bytes(16)
+            entry["salt"] = base64.b64encode(salt).decode("ascii")
+            entry["hash"] = base64.b64encode(_digest_password(password, salt)).decode("ascii")
+        write_config(config)
+        return _public_password(entry)
+    raise KeyError("password not found")
+
+
+def delete_password(entry_id: str) -> bool:
+    config = read_config()
+    kept = [entry for entry in config["passwords"] if entry["id"] != entry_id]
+    if len(kept) == len(config["passwords"]):
+        return False
+    config["passwords"] = kept
+    if not kept:
+        config["password_enabled"] = False
+    write_config(config)
+    return True
+
+
+def _public_password(entry: dict) -> dict:
+    return {"id": entry["id"], "name": entry.get("name", ""), "created": entry.get("created", "")}
+
+
+def password_list() -> list[dict]:
+    return [_public_password(entry) for entry in read_config()["passwords"]]
+
+
+def unlock_with_password(password: str) -> str | None:
+    config = read_config()
+    if not config["password_enabled"]:
+        return None
+    for entry in config["passwords"]:
+        if password_matches(str(password or ""), entry):
+            token, _ttl = issue_session()
+            return token
+    return None
+
+
+def is_blocked(client: str) -> bool:
+    return _blocked(client)
+
+
+def note_failure(client: str) -> None:
+    _note_failure(client)
+
+
+def client_id(request: web.Request) -> str:
+    return _peer(request) or "unknown"
+
+
+def audit(event: str, **fields) -> None:
+    _audit(event, **fields)
+
+
+def config_state() -> dict:
+    return _config_state()
+
+
+def reset_limits() -> None:
+    with _lock:
+        _buckets.clear()
+        _failures.clear()
+        _blocked_until.clear()
+
+
+def token_info() -> dict:
+    return {
+        "token": TOKEN,
+        "source": TOKEN_SOURCE,
+        "file": str(TOKEN_FILE),
+        "env_token": bool(_env("LCIM_AUTH_TOKEN")),
+        "auth_enabled": auth_enabled(),
+        **_config_state(),
+    }
+
+
+def _config_state() -> dict:
+    config = read_config()
+    return {
+        "token_enabled": bool(config["token_enabled"]),
+        "password_enabled": bool(config["password_enabled"]),
+        "password_count": len(config["passwords"]),
+        "auth_env_locked": auth_env_locked(),
+    }
 
 _lock = threading.Lock()
 _buckets: dict[tuple[str, str], list[float]] = {}
@@ -295,7 +592,13 @@ def _presented_token(request: web.Request) -> str:
 
 
 def _token_ok(token: str) -> bool:
-    if not TOKEN or not token:
+    if not token:
+        return False
+    if session_valid(token):
+        return True
+    if not read_config()["token_enabled"]:
+        return False
+    if not TOKEN:
         return False
     return secrets.compare_digest(token, TOKEN)
 
@@ -374,8 +677,13 @@ async def guard(request: web.Request, handler):
 
 
 def install() -> None:
-    """Register the guard first in the middleware chain. Must run before app start."""
-    if not auth_enabled():
+    """Register the guard first in the middleware chain. Must run before app start.
+
+    The guard is installed whenever ``LCIM_AUTH`` is not off, even when both
+    locks are disabled, so turning a lock on from Settings works without a
+    ComfyUI restart. The guard itself is a no-op while both switches are off.
+    """
+    if not _auth_switch():
         logging.warning("LCIM auth disabled by LCIM_AUTH=off; remote access is unprotected")
         return
     if not TOKEN:
@@ -392,15 +700,24 @@ def install() -> None:
     if TOKEN_SOURCE in ("generated", "file"):
         logging.warning("LCIM auth token (%s): %s", TOKEN_SOURCE, TOKEN)
         print(f"\n[Echapic Art] Mobile access token ({TOKEN_SOURCE}): {TOKEN}\n", flush=True)
+    state = _config_state()
+    if not auth_enabled():
+        logging.warning("LCIM auth locks are off by default; enable one in Settings -> Data -> Security")
+    else:
+        logging.warning("LCIM auth locks: token=%s password=%s (%s password(s))",
+                        state["token_enabled"], state["password_enabled"], state["password_count"])
 
 
 def status_for(request: web.Request) -> dict:
     token = _presented_token(request)
     local = not is_remote(request)
+    enabled = auth_enabled()
     return {
-        "enabled": auth_enabled(),
-        "required": auth_enabled() and not local,
+        "enabled": enabled,
+        "required": enabled and not local,
         "local": local,
-        "authenticated": (not auth_enabled()) or local or _token_ok(token),
+        "authenticated": (not enabled) or local or _token_ok(token),
         "source": TOKEN_SOURCE,
+        "session": session_valid(token),
+        **_config_state(),
     }

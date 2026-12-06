@@ -2,14 +2,14 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Privacy: local by default](https://img.shields.io/badge/privacy-local%20by%20default-2fb7a6.svg)](#security-and-privacy)
-[![Version](https://img.shields.io/badge/version-1.0.4--beta-087b70.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.5-087b70.svg)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-beta-f5a623.svg)](#beta-testers-wanted)
 
-> **Beta · v1.0.4-beta.** Echapic Art now ships an access-token layer for remote access, a hardware-aware Windows installer and measured GPU benchmarks. **Testers wanted:** run it on your own machine, then send feedback through [GitHub Issues](https://github.com/nguyenminhhieu19nht/Echapic-Art/issues). See [Beta testers wanted](#beta-testers-wanted) below.
+> **Beta · v1.0.5.** Echapic Art now ships two opt-in locks (Token Lock and Password Lock), a hardware-aware Windows installer and measured GPU benchmarks. Both locks are off by default, so the editor opens directly until you turn one on. **Testers wanted:** run it on your own machine, then send feedback through [GitHub Issues](https://github.com/nguyenminhhieu19nht/Echapic-Art/issues). See [Beta testers wanted](#beta-testers-wanted) below.
 
 **Local, private Image-to-Image photo editing for Windows.** Echapic Art runs ComfyUI + Qwen Image 2.1 on your own GPU, with a mobile-first web/PWA interface. **E**dit · **Cha**nge · **Pic**ture · **Art**.
 
-**Latest release: v1.0.4-beta (2026-12-07)** · [Changelog](CHANGELOG.md) · [Detailed product guide](docs/PRODUCT.md)
+**Latest release: v1.0.5 (2026-12-07)** · [Changelog](CHANGELOG.md) · [Detailed product guide](docs/PRODUCT.md)
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [UI tour](docs/UI.md) · [Security](SECURITY.md) · [Landing page](https://nguyenminhhieu19nht.github.io/Echapic-Art/)
 
@@ -43,13 +43,15 @@ Echapic Art is built around **editing an image you already have**. The main work
 | **Automatic** | A | The VLM chooses denoise, resolution, speed, locks and preset, then explains why. |
 | **Text-to-Image** | T | Starts from a blank canvas, shows the aspect ratio and prompt inline, draws a first draft, then switches to Manual. |
 
-### What is new in v1.0.4-beta
+### What is new in v1.0.5
 
-- **Access token for remote access** — `/mobile` and the ComfyUI routes it uses now require a token from non-loopback or forwarded clients. Generated token in `data/auth-token.txt`, `#token=` URL, unlock screen, per-client rate limits, `429` lock, `Origin`/`Host` checks and `data/audit.log`.
+- **Two opt-in locks, off by default** — Token Lock and Password Lock are independent. With both off the editor opens directly and the header chip stays hidden; turn either on in **Settings → Data → Security**.
+- **Password Lock** — add any number of passwords of any length (1 character or more). Each is stored only as a salted PBKDF2-SHA256 hash. Several passwords unlock in parallel, and the short session lives in `sessionStorage`, so a reload keeps it while closing the tab clears it.
+- **Token Lock** — turning it on first shows the token, the file it is stored in, a copyable `#token=` link and the protected routes. `Reset-Auth.bat` deletes `auth-config.json` and returns both locks to off immediately, no ComfyUI restart.
+- **Recovery** — open `/mobile` on this PC or run `Reset-Auth.bat`; a recovery card lists token state and password names without printing the passwords.
 - **Hardware-aware Windows installer** — `Setup-Echapic-Art.bat` → `Install-Echapic-Art.ps1` detects GPU/VRAM and writes `editor-config.json`, reusing an existing runtime token.
-- **Image-to-Image first** — the repo, docs and landing page now frame local, private **image-to-image** as the core service; SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools.
-- **Measured benchmarks** — real timings on an RTX 3050 6 GB for 512/768 at fast/balanced/max, mask inpaint, SAM and BiRefNet, with Before/After images.
-- **ComfyUI compatibility check** — `test-comfy-compat.py` and `scripts/verify-workflow.ps1`.
+- **Image-to-Image first** — the repo, docs and landing page frame local, private **image-to-image** as the core service; SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools.
+- **Measured benchmarks and compatibility check** — real timings on an RTX 3050 6 GB, plus `test-comfy-compat.py` and `scripts/verify-workflow.ps1`.
 
 ### Benchmarks on a real RTX 3050 6 GB
 
@@ -78,7 +80,7 @@ Full denoise (1.0) mask inpaint on 768 px took 163.6 s. The first run of a model
 
 ### Beta testers wanted
 
-Echapic Art v1.0.4-beta is looking for outside testers. If you have a Windows PC with an NVIDIA GPU (6 GB or more), try one real edit and tell us what broke:
+Echapic Art v1.0.5 is looking for outside testers. If you have a Windows PC with an NVIDIA GPU (6 GB or more), try one real edit and tell us what broke:
 
 - Install with the steps below, open `/mobile`, and run one image-to-image edit.
 - Note your GPU, VRAM, resolution, speed profile, and what you expected versus what you saw.
@@ -103,8 +105,8 @@ Open `http://127.0.0.1:8188/mobile`. Full details, including macOS/Linux notes: 
 
 - The server listens on `127.0.0.1` by default. **Do not use `--listen 0.0.0.0` and do not forward a router port.**
 - For phone access, use **Tailscale Serve only**. Never run `tailscale funnel`, never share the URL or the tailnet with an untrusted device, and keep device approval/ACLs on.
-- **Access token (v1.0.4-beta).** Requests from a non-loopback address, a forwarded client (Tailscale Serve) or a non-loopback `Host` need a token. It comes from `LCIM_AUTH_TOKEN` or the generated `custom_nodes/local_mobile_editor/data/auth-token.txt` and is printed once on startup. Open `.../mobile#token=<token>` once; the app stores it and removes it from the URL. Rate limits (`429`), a brute-force lock, `Origin`/`Host` checks and `data/audit.log` are included.
-- **ComfyUI core has no login.** The token layer covers `/mobile/*` and the ComfyUI routes the editor uses, but the raw ComfyUI node UI and uncovered routes are still unauthenticated. Treat remote access as **remote code execution (RCE)** exposure: use tailnet ACLs, trusted devices and a separate Windows user or VM for untrusted access.
+- **Two opt-in locks (v1.0.5).** Both are off by default. **Token Lock** accepts the startup token from `LCIM_AUTH_TOKEN` or `custom_nodes/local_mobile_editor/data/auth-token.txt`; **Password Lock** accepts any saved password. Turning either on makes remote clients unlock with a token or password, and its dialog shows what is protected before it switches on. Rate limits (`429`), a brute-force lock, `Origin`/`Host` checks and `data/audit.log` apply whenever a lock is on. Run `Reset-Auth.bat` to delete `auth-config.json` and return both locks to off at once.
+- **ComfyUI core has no login.** The lock layer covers `/mobile/*` and the ComfyUI routes the editor uses, but the raw ComfyUI node UI and uncovered routes are still unauthenticated. Treat remote access as **remote code execution (RCE)** exposure: use tailnet ACLs, trusted devices and a separate Windows user or VM for untrusted access.
 - Turn the proxy off when done: `tailscale serve --https=443 off` or `Remote-Access-Off.bat`.
 - Images, prompts and records stay local. The service worker does not cache private images.
 
@@ -155,13 +157,15 @@ Echapic Art xoay quanh việc **chỉnh sửa một ảnh bạn đã có**. Lu�
 | **Tự động** | A | VLM chọn denoise, độ phân giải, tốc độ, khóa và preset, kèm lý do. |
 | **Tạo ảnh từ văn bản** | T | Bắt đầu từ canvas trống, hiện tỷ lệ khung và prompt ngay trong form, vẽ bản nháp rồi chuyển sang Thủ công. |
 
-### Mới trong v1.0.4-beta
+### Mới trong v1.0.5
 
-- **Token truy cập khi truy cập từ xa**: `/mobile` và các route ComfyUI liên quan yêu cầu token khi client không phải loopback hoặc có header chuyển tiếp. Token sinh ở `data/auth-token.txt`, URL `#token=`, màn hình mở khoá, rate-limit theo client, khoá `429`, kiểm tra `Origin`/`Host`, `data/audit.log`.
+- **Hai khóa tuỳ chọn, mặc định tắt**: Token Lock và Password Lock độc lập. Khi cả hai tắt, trình chỉnh sửa mở thẳng và chip trên header bị ẩn; bật một trong hai trong **Cài đặt → Dữ liệu → Bảo mật**.
+- **Khóa Password**: thêm bao nhiêu password cũng được, độ dài tự do từ 1 ký tự. Mỗi password chỉ lưu dạng hash PBKDF2-SHA256 kèm salt. Nhiều password mở khóa song song; phiên ngắn nằm trong `sessionStorage`, reload vẫn giữ, đóng tab thì xóa.
+- **Khóa Token**: khi bật, hộp thoại hiện token, tệp lưu, link `#token=` để sao chép và danh sách route được bảo vệ. `Reset-Auth.bat` xóa `auth-config.json` và đưa cả hai khóa về tắt ngay, không cần khởi động lại ComfyUI.
+- **Khôi phục**: mở `/mobile` trên PC này hoặc chạy `Reset-Auth.bat`; thẻ khôi phục liệt kê trạng thái token và tên password mà không in password.
 - **Bộ cài Windows dò phần cứng**: `Setup-Echapic-Art.bat` → `Install-Echapic-Art.ps1` dò GPU/VRAM và ghi `editor-config.json`, tái sử dụng token runtime đã có.
 - **Image-to-Image là trọng tâm**: repo, tài liệu và trang giới thiệu đặt **chỉnh sửa image-to-image cục bộ, riêng tư** làm dịch vụ chính; SAM 3.1, BiRefNet, Tạo ảnh từ văn bản và VLM là công cụ hỗ trợ.
-- **Benchmark thực tế**: đo trên RTX 3050 6 GB cho 512/768 ở fast/balanced/max, mask inpaint, SAM và BiRefNet, kèm ảnh Trước/Sau.
-- **Kiểm tra tương thích ComfyUI**: `test-comfy-compat.py` và `scripts/verify-workflow.ps1`.
+- **Benchmark thực tế và kiểm tra tương thích**: đo trên RTX 3050 6 GB, kèm `test-comfy-compat.py` và `scripts/verify-workflow.ps1`.
 
 ### Benchmark thực tế trên RTX 3050 6 GB
 
@@ -190,7 +194,7 @@ Mask inpaint 768 px với denoise đầy đủ (1.0) mất 163,6 s. Lần chạy
 
 ### Tìm người thử nghiệm Beta
 
-Echapic Art v1.0.4-beta cần tester bên ngoài. Nếu bạn có PC Windows với GPU NVIDIA (từ 6 GB), hãy thử một lượt chỉnh ảnh thật và cho biết chỗ nào hỏng:
+Echapic Art v1.0.5 cần tester bên ngoài. Nếu bạn có PC Windows với GPU NVIDIA (từ 6 GB), hãy thử một lượt chỉnh ảnh thật và cho biết chỗ nào hỏng:
 
 - Cài theo các bước dưới, mở `/mobile`, chạy một lượt image-to-image.
 - Ghi GPU, VRAM, độ phân giải, mức tốc độ, và điều bạn mong đợi so với thực tế.
@@ -215,8 +219,8 @@ Mở `http://127.0.0.1:8188/mobile`. Chi tiết: [`docs/SETUP.md`](docs/SETUP.md
 
 - Server chỉ nghe `127.0.0.1`. **Không dùng `--listen 0.0.0.0`**, không mở cổng router.
 - Truy cập điện thoại: chỉ dùng **Tailscale Serve**, không chạy `tailscale funnel`, không chia sẻ link hoặc tailnet cho thiết bị lạ; bật phê duyệt thiết bị/ACL.
-- **Token truy cập (v1.0.4-beta).** Request từ địa chỉ không phải loopback, client chuyển tiếp (Tailscale Serve) hoặc `Host` không loopback cần token. Token lấy từ `LCIM_AUTH_TOKEN` hoặc `custom_nodes/local_mobile_editor/data/auth-token.txt` (in một lần lúc khởi động). Mở `.../mobile#token=<token>` một lần; app lưu token và xoá khỏi URL. Có rate-limit (`429`), khoá chống dò, kiểm tra `Origin`/`Host` và `data/audit.log`.
-- **ComfyUI lõi không có đăng nhập.** Lớp token phủ `/mobile/*` và các route ComfyUI mà editor dùng, nhưng giao diện node ComfyUI gốc và route ngoài phạm vi vẫn chưa xác thực. Hãy coi truy cập từ xa là nguy cơ **RCE**: dùng ACL tailnet, thiết bị tin cậy, và user/VM riêng nếu cần.
+- **Hai khóa tuỳ chọn (v1.0.5).** Cả hai mặc định tắt. **Khóa Token** nhận token lúc khởi động từ `LCIM_AUTH_TOKEN` hoặc `custom_nodes/local_mobile_editor/data/auth-token.txt`; **Khóa Password** nhận bất kỳ password đã lưu. Bật một trong hai thì client từ xa phải mở khóa bằng token hoặc password, và hộp thoại hiện rõ phần được bảo vệ trước khi bật. Rate-limit (`429`), khoá chống dò, kiểm tra `Origin`/`Host` và `data/audit.log` áp dụng khi có khóa. Chạy `Reset-Auth.bat` để xóa `auth-config.json` và đưa cả hai khóa về tắt ngay.
+- **ComfyUI lõi không có đăng nhập.** Lớp khóa phủ `/mobile/*` và các route ComfyUI mà editor dùng, nhưng giao diện node ComfyUI gốc và route ngoài phạm vi vẫn chưa xác thực. Hãy coi truy cập từ xa là nguy cơ **RCE**: dùng ACL tailnet, thiết bị tin cậy, và user/VM riêng nếu cần.
 - Tắt khi xong: `tailscale serve --https=443 off` hoặc `Remote-Access-Off.bat`.
 
 ### Audit kỹ thuật và giới hạn
@@ -257,13 +261,15 @@ Echapic Art 围绕**编辑你已有的图片**构建。主流程是图像到图�
 | **自动** | A | VLM 选择 denoise、分辨率、速度、锁定与预设，并说明理由。 |
 | **文字生成** | T | 从空白画布开始，在表单内显示比例与提示词，生成初稿后切到手动模式。 |
 
-### v1.0.4-beta 新增
+### v1.0.5 新增
 
-- **远程访问令牌**：来自非回环地址、转发客户端（Tailscale Serve）或非回环 `Host` 的请求需要令牌。令牌生成于 `data/auth-token.txt`，支持 `#token=` URL、解锁界面、按客户端限流、`429` 锁定、`Origin`/`Host` 校验与 `data/audit.log`。
+- **两个可选锁，默认关闭**：令牌锁与密码锁相互独立。两者都关闭时编辑器直接打开，顶部芯片隐藏；在**设置 → 数据 → 安全**中开启任一锁。
+- **密码锁**：可添加任意数量、任意长度（至少 1 个字符）的密码，仅以加盐 PBKDF2-SHA256 哈希保存。多个密码可并行解锁；短会话保存在 `sessionStorage`，刷新保留，关闭标签页清除。
+- **令牌锁**：开启前先显示令牌、保存文件、可复制的 `#token=` 链接与受保护路由。`Reset-Auth.bat` 删除 `auth-config.json` 并立即把两个锁恢复为关闭，无需重启 ComfyUI。
+- **恢复**：在本机打开 `/mobile` 或运行 `Reset-Auth.bat`；恢复卡列出令牌状态与密码名称，但不打印密码。
 - **硬件感知的 Windows 安装器**：`Setup-Echapic-Art.bat` → `Install-Echapic-Art.ps1` 检测 GPU/显存并写入 `editor-config.json`，复用运行时已有令牌。
 - **以图像到图像为核心**：仓库、文档与落地页把**本机私密图像到图像**作为主服务；SAM 3.1、BiRefNet、文字生成与 VLM 为辅助工具。
-- **实测基准**：在 RTX 3050 6 GB 上实测 512/768 的 fast/balanced/max、遮罩局部重绘、SAM 与 BiRefNet，并附前后对比图。
-- **ComfyUI 兼容检查**：`test-comfy-compat.py` 与 `scripts/verify-workflow.ps1`。
+- **实测基准与兼容检查**：在 RTX 3050 6 GB 上实测，并含 `test-comfy-compat.py` 与 `scripts/verify-workflow.ps1`。
 
 ### RTX 3050 6 GB 实测基准
 
@@ -292,7 +298,7 @@ Echapic Art 围绕**编辑你已有的图片**构建。主流程是图像到图�
 
 ### 招募 Beta 测试者
 
-Echapic Art v1.0.4-beta 正在寻找外部测试者。如果你有一台带 NVIDIA GPU（6 GB 及以上）的 Windows PC，请实际修一张图并告诉我们哪里出问题：
+Echapic Art v1.0.5 正在寻找外部测试者。如果你有一台带 NVIDIA GPU（6 GB 及以上）的 Windows PC，请实际修一张图并告诉我们哪里出问题：
 
 - 按下方步骤安装，打开 `/mobile`，运行一次图像到图像编辑。
 - 记录 GPU、显存、分辨率、速度档位，以及你的预期与实际结果。
@@ -317,8 +323,8 @@ robocopy "custom_nodes\local_mobile_editor" `
 
 - 服务器默认只监听 `127.0.0.1`。**不要使用 `--listen 0.0.0.0`**，不要做路由器端口转发。
 - 手机访问只用 **Tailscale Serve**，不要运行 `tailscale funnel`，不要把链接或 tailnet 分享给不可信设备；保持设备审批/ACL 开启，完成后运行 `Remote-Access-Off.bat`。
-- **访问令牌（v1.0.4-beta）。** 来自非回环地址、转发客户端（Tailscale Serve）或非回环 `Host` 的请求需要令牌。令牌来自 `LCIM_AUTH_TOKEN` 或生成的 `custom_nodes/local_mobile_editor/data/auth-token.txt`（启动时打印一次）。打开一次 `.../mobile#token=<token>`；应用保存令牌并从 URL 移除。包含限流（`429`）、防爆破锁定、`Origin`/`Host` 校验与 `data/audit.log`。
-- **ComfyUI 核心没有登录。** 令牌层覆盖 `/mobile/*` 及编辑器使用的 ComfyUI 路由，但原生 ComfyUI 节点界面与未覆盖路由仍未认证。请把远程访问视为 **RCE** 风险：使用 tailnet ACL、可信设备，必要时使用独立 Windows 用户或虚拟机。
+- **两个可选锁（v1.0.5）。** 两者默认关闭。**令牌锁**接受启动令牌，来自 `LCIM_AUTH_TOKEN` 或 `custom_nodes/local_mobile_editor/data/auth-token.txt`；**密码锁**接受任意已保存密码。开启任一锁后，远程客户端须用令牌或密码解锁，开启前的对话框会说明受保护范围。有锁时启用限流（`429`）、防爆破锁定、`Origin`/`Host` 校验与 `data/audit.log`。运行 `Reset-Auth.bat` 删除 `auth-config.json`，两个锁立即恢复关闭。
+- **ComfyUI 核心没有登录。** 锁层覆盖 `/mobile/*` 及编辑器使用的 ComfyUI 路由，但原生 ComfyUI 节点界面与未覆盖路由仍未认证。请把远程访问视为 **RCE** 风险：使用 tailnet ACL、可信设备，必要时使用独立 Windows 用户或虚拟机。
 - 用完后关闭：`tailscale serve --https=443 off`。
 
 ### 技术审计与限制

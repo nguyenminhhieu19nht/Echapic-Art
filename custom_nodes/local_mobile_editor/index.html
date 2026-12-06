@@ -714,6 +714,22 @@
             <p class="settings-hint" id="vram-state"></p>
             <p class="settings-hint" id="pending-state"></p>
           </div>
+          <div class="settings-group" id="security-group">
+            <h3 data-en="Security">Bảo mật</h3>
+            <p class="settings-hint" id="security-state"></p>
+            <label class="switch-row"><input id="set-token-lock" type="checkbox"><span><strong data-en="Unlock with a Token (App Token Lock)">Mở khóa bằng Token (App Token Lock)</strong><small data-en="Off by default. Turning it on first shows the token, where it is stored and a copyable link.">Mặc định tắt. Khi bật sẽ hiện token, nơi lưu và link sao chép trước.</small></span></label>
+            <p class="settings-hint" id="token-lock-state"></p>
+            <label class="switch-row"><input id="set-password-lock" type="checkbox"><span><strong data-en="Unlock with a Password (Custom Passwords)">Mở khóa bằng Password (Custom Passwords)</strong><small data-en="Off by default. Works alone or together with the token: any enabled token or password opens the editor.">Mặc định tắt. Chạy độc lập hoặc song song với Token: trúng 1 token hoặc password đang bật là vào.</small></span></label>
+            <p class="settings-hint" id="password-lock-state"></p>
+            <div id="password-list" class="password-list"></div>
+            <button id="password-add" class="action" type="button" data-en="+ Add password">+ Thêm password</button>
+            <details class="settings-details">
+              <summary data-en="Password notes and how to create one">Ghi chú &amp; hướng dẫn tạo Password</summary>
+              <p class="settings-hint" data-en="Use any characters you like: lowercase, UPPERCASE, digits, alternating letters and numbers, or symbols. Length is free from 1 character upward; there is no minimum. Passwords are stored only as a salted PBKDF2-SHA256 hash and are never sent in plain text again.">Dùng ký tự tùy ý: chữ thường, CHỮ HOA, chữ số, chữ và số luân phiên, hoặc ký tự đặc biệt. Độ dài tự do từ 1 ký tự trở lên, không ép tối thiểu. Password chỉ lưu dưới dạng hash PBKDF2-SHA256 kèm salt và không bao giờ gửi lại dạng thô.</p>
+              <p class="settings-hint" data-en="A password session lives in sessionStorage: minimising the app or pressing F5 keeps it, closing the tab or quitting the browser clears it. Add a memorable name to each password so the recovery card is useful.">Phiên password nằm trong sessionStorage: thu nhỏ app hoặc nhấn F5 vẫn giữ, đóng tab hoặc thoát trình duyệt thì xóa. Đặt tên gợi nhớ cho từng password để thẻ khôi phục hữu ích.</p>
+            </details>
+            <button id="download-recovery" class="action" type="button" data-en="Download recovery card (.txt)">Tải thẻ khôi phục (.txt)</button>
+          </div>
           <div class="settings-group">
             <h3 data-en="Privacy">Quyền riêng tư</h3>
             <label class="switch-row"><input id="set-no-prompt-log" type="checkbox"><span><strong data-en="Do not write prompts to the journal">Không ghi prompt vào nhật ký</strong><small data-en="Runs still record timing, settings and review scores, but the prompt text is stored as [hidden]. The image itself never leaves this machine either way.">Lượt chạy vẫn lưu thời gian, thiết lập và điểm đánh giá, nhưng nội dung prompt được thay bằng [hidden]. Ảnh vẫn không rời khỏi máy.</small></span></label>
@@ -736,7 +752,7 @@
           </div>
         </section>
       </div>
-      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.4-beta.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.4-beta.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
+      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.5.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.5.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
     </div>
   </dialog>
 
@@ -755,14 +771,88 @@
 
   <dialog id="auth-dialog" class="sheet-dialog auth-dialog" aria-labelledby="auth-title">
     <div class="sheet narrow">
-      <header class="sheet-head"><div class="sheet-heading"><div><h2 id="auth-title" data-en="Unlock this editor">Mở khoá trình chỉnh sửa</h2><p data-en="This server is reachable from another device, so it needs your access token.">Máy chủ này truy cập được từ thiết bị khác nên cần token truy cập.</p></div></div></header>
+      <header class="sheet-head"><div class="sheet-heading"><div><h2 id="auth-title" data-en="Unlock this editor">Mở khoá trình chỉnh sửa</h2><p data-en="This server is reachable from another device, so it needs a token or a password.">Máy chủ này truy cập được từ thiết bị khác nên cần token hoặc password.</p></div></div></header>
       <div class="sheet-body">
-        <label class="field-label" for="auth-token" data-en="Access token">Token truy cập</label>
-        <input id="auth-token" class="oc-input" type="password" autocomplete="current-password" spellcheck="false" placeholder="Paste the token shown in the ComfyUI console" data-placeholder-en="Paste the token shown in the ComfyUI console">
-        <p class="field-hint" id="auth-hint" data-en="Find it in the console window where ComfyUI started: [Echapic Art] Mobile access token. It is also stored in custom_nodes/local_mobile_editor/data/auth-token.txt.">Xem trong cửa sổ console khi ComfyUI khởi động: [Echapic Art] Mobile access token. Token cũng được lưu ở custom_nodes/local_mobile_editor/data/auth-token.txt.</p>
+        <div id="auth-token-block" class="auth-block">
+          <label class="field-label" for="auth-token" data-en="Access token">Token truy cập</label>
+          <input id="auth-token" class="oc-input" type="password" autocomplete="current-password" spellcheck="false" placeholder="Paste the token shown in the ComfyUI console" data-placeholder-en="Paste the token shown in the ComfyUI console">
+          <p class="field-hint" id="auth-hint" data-en="Find it in the console window where ComfyUI started: [Echapic Art] Mobile access token. It is also stored in custom_nodes/local_mobile_editor/data/auth-token.txt.">Xem trong cửa sổ console khi ComfyUI khởi động: [Echapic Art] Mobile access token. Token cũng được lưu ở custom_nodes/local_mobile_editor/data/auth-token.txt.</p>
+        </div>
+        <div id="auth-password-block" class="auth-block" hidden>
+          <label class="field-label" for="auth-password" data-en="Password">Password</label>
+          <input id="auth-password" class="oc-input" type="password" autocomplete="current-password" spellcheck="false" placeholder="Any password saved in Settings" data-placeholder-en="Any password saved in Settings">
+          <p class="field-hint" data-en="Use any password created in Settings → Data → Security. The session is kept in this tab, so a reload does not ask again; closing the tab does.">Dùng bất kỳ password nào đã tạo trong Cài đặt → Dữ liệu → Bảo mật. Phiên được giữ trong tab này nên reload không hỏi lại; đóng tab thì hỏi lại.</p>
+        </div>
         <p class="settings-hint" id="auth-status" hidden></p>
+        <button id="auth-recovery" class="action subtle" type="button" data-en="Forgot the password or lost the token?">Quên mật khẩu hoặc mất token?</button>
       </div>
-      <footer class="sheet-foot"><button id="auth-save" class="run" type="button" data-en="Unlock">Mở khoá</button></footer>
+      <footer class="sheet-foot">
+        <button id="auth-save" class="run" type="button" data-en="Unlock">Mở khoá</button>
+        <button id="auth-password-save" class="run" type="button" data-en="Unlock with password">Mở khoá bằng password</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="token-info-dialog" class="sheet-dialog" aria-labelledby="token-info-title">
+    <div class="sheet">
+      <header class="sheet-head"><div class="sheet-heading"><div><h2 id="token-info-title" data-en="Token lock: security and how to get the token">Khóa Token: thông tin bảo mật &amp; hướng dẫn lấy Token</h2><p data-en="Read this before turning the lock on.">Đọc trước khi bật khóa.</p></div></div></header>
+      <div class="sheet-body">
+        <div class="settings-group">
+          <h3 data-en="What the token protects">Token bảo vệ những gì</h3>
+          <ul class="security-list">
+            <li data-en="Editor routes /mobile/* and /editor.">Route trình chỉnh sửa /mobile/* và /editor.</li>
+            <li data-en="ComfyUI routes the editor uses: /prompt, /history, /queue, /upload/*, /view, /interrupt and /ws.">Các route ComfyUI mà editor dùng: /prompt, /history, /queue, /upload/*, /view, /interrupt và /ws.</li>
+            <li data-en="Per-client rate limits and the brute-force lock.">Giới hạn tần suất theo client và khóa chống dò.</li>
+            <li data-en="It does NOT protect other ComfyUI routes or the tailnet itself.">Không bảo vệ các route ComfyUI khác hay chính tailnet.</li>
+          </ul>
+        </div>
+        <div class="settings-group">
+          <h3 data-en="Current token">Token hiện tại</h3>
+          <code id="token-info-value" class="token-value"></code>
+          <div class="security-actions">
+            <button id="token-copy" class="action" type="button" data-en="Copy token">Sao chép Token</button>
+            <button id="token-link-copy" class="action" type="button" data-en="Copy #token= link">Sao chép link #token=</button>
+          </div>
+          <p class="settings-hint"><span data-en="Token file:">Tệp token:</span> <code id="token-info-file">custom_nodes/local_mobile_editor/data/auth-token.txt</code></p>
+          <p class="settings-hint" data-en="The token is also printed once at startup as [Echapic Art] Mobile access token and can be fixed with LCIM_AUTH_TOKEN.">Token cũng được in một lần lúc khởi động dạng [Echapic Art] Mobile access token và có thể cố định bằng LCIM_AUTH_TOKEN.</p>
+          <p class="settings-hint" data-en="Open this PC link directly: http://127.0.0.1:8188/mobile (loopback is exempt by default).">Mở thẳng link trên PC: http://127.0.0.1:8188/mobile (loopback được miễn mặc định).</p>
+          <p class="settings-hint"><span data-en="Unlock link:">Link mở khóa:</span> <code id="token-info-link" class="token-link"></code></p>
+        </div>
+        <div class="settings-group">
+          <h3 data-en="If you lose it">Nếu làm mất</h3>
+          <p class="settings-hint" data-en="Open /mobile on this PC, or run Reset-Auth.bat in the repo root. It deletes auth-config.json and turns both locks off immediately.">Mở /mobile trên PC này, hoặc chạy Reset-Auth.bat ở thư mục gốc repo. Tệp auth-config.json bị xóa và cả hai khóa tắt ngay.</p>
+        </div>
+      </div>
+      <footer class="sheet-foot"><button id="token-info-cancel" class="action" type="button" data-en="Cancel">Hủy</button><button id="token-info-enable" class="run" type="button" data-en="Turn on">Xác nhận bật</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="recovery-dialog" class="sheet-dialog" aria-labelledby="recovery-title">
+    <div class="sheet narrow">
+      <header class="sheet-head"><div class="sheet-heading"><div><h2 id="recovery-title" data-en="Forgot the password or lost the token?">Quên mật khẩu hoặc mất token?</h2><p data-en="Both recovery methods run on this PC; no account is involved.">Cả hai cách khôi phục đều chạy trên PC này; không dùng tài khoản.</p></div></div></header>
+      <div class="sheet-body">
+        <ol class="security-list">
+          <li data-en="Open http://127.0.0.1:8188/mobile on this PC (loopback is exempt by default), then Settings → Data → Security and turn both locks off.">Mở http://127.0.0.1:8188/mobile trên PC này (loopback được miễn mặc định), rồi vào Cài đặt → Dữ liệu → Bảo mật và tắt cả hai khóa.</li>
+          <li data-en="Or run Reset-Auth.bat in the repository root. It deletes auth-config.json (runtime and source) and both locks return to off at once, without restarting ComfyUI.">Hoặc chạy Reset-Auth.bat ở thư mục gốc repo. Tệp auth-config.json (runtime và source) bị xóa, cả hai khóa về mặc định tắt ngay, không cần khởi động lại ComfyUI.</li>
+        </ol>
+        <p class="settings-hint" data-en="After recovering, create a new password and download a recovery card in Settings → Data → Security.">Sau khi khôi phục, hãy tạo password mới và tải thẻ khôi phục trong Cài đặt → Dữ liệu → Bảo mật.</p>
+      </div>
+      <footer class="sheet-foot"><button id="recovery-close" class="run" type="button" data-en="Got it">Đã hiểu</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="password-dialog" class="sheet-dialog" aria-labelledby="password-dialog-title">
+    <div class="sheet narrow">
+      <header class="sheet-head"><div class="sheet-heading"><div><h2 id="password-dialog-title" data-en="Add password">Thêm password</h2><p data-en="Any characters and any length from 1 upward are accepted.">Mọi ký tự và độ dài từ 1 trở lên đều được chấp nhận.</p></div></div></header>
+      <div class="sheet-body">
+        <label class="field-label" for="password-name" data-en="Name (optional)">Tên gợi nhớ (không bắt buộc)</label>
+        <input id="password-name" class="oc-input" type="text" maxlength="60" placeholder="Ví dụ: điện thoại của tôi" data-placeholder-en="Example: my phone">
+        <label class="field-label" for="password-value" data-en="Password">Password</label>
+        <input id="password-value" class="oc-input" type="password" autocomplete="new-password" spellcheck="false" maxlength="512">
+        <p class="field-hint" data-en="Lowercase, uppercase, digits, mixed letters and numbers, special characters: all accepted. It is stored only as a PBKDF2-SHA256 hash with a salt.">Chữ thường, chữ hoa, chữ số, chữ và số luân phiên, ký tự đặc biệt: đều được. Chỉ lưu hash PBKDF2-SHA256 kèm salt.</p>
+        <p class="settings-hint" id="password-status" hidden></p>
+      </div>
+      <footer class="sheet-foot"><button id="password-close" class="action" type="button" data-en="Cancel">Hủy</button><button id="password-save" class="run" type="button" data-en="Save">Lưu</button></footer>
     </div>
   </dialog>
 

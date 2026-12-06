@@ -1,6 +1,6 @@
 # Features and settings
 
-**Echapic Art v1.0.4-beta.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
+**Echapic Art v1.0.5.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 
@@ -101,11 +101,25 @@ The forecast is a prediction, not a render. Review runs three VLM passes and is 
 | **Region** | Show mask/outpaint, brush size, cursor offset, magnetic edge, tap tolerance, outpaint ratio, default denoise |
 | **Guide** | Searchable guide and tips library |
 | **Background** | Remember running jobs, notifications, permission |
-| **Data** | Hardware tier, server/VRAM, privacy toggles, network audit, cleanup, purge, clear tabs, reset |
+| **Data** | Hardware tier, server/VRAM, **Security (Token Lock + Password Lock)**, privacy toggles, network audit, cleanup, purge, clear tabs, reset |
 
 **App background** accepts PNG, JPEG, WebP or GIF (about 12 MB max). Controls: show/hide, opacity, blur, readability overlay, fit (cover/contain/stretch/tile), position (centre/top/bottom/left/right), X/Y offset, zoom/crop, scroll and Reset adjustments. The file is a Blob in IndexedDB and is never uploaded.
 
-### 9. Privacy
+### 9. Security locks
+
+Both locks are **off by default**, so the editor opens directly and the header chip stays hidden. Turn either on in **Settings → Data → Security**; any enabled token or password opens the editor, and remote clients otherwise get a 401/403.
+
+| Control | What it does |
+|---|---|
+| **Token Lock** | Enabling first opens `#token-info-dialog`: the current token, its file, the protected routes and a copyable `#token=` link. The token comes from `LCIM_AUTH_TOKEN` or `data/auth-token.txt`. Turning it off shows the security risk warning. |
+| **Password Lock** | Add any number of passwords of any length (1 character or more); each is stored only as a salted PBKDF2-SHA256 hash. Several passwords unlock in parallel, and the session lives in `sessionStorage` (reload keeps it, closing the tab clears it). |
+| **Recovery card** | Downloads a `.txt` with token state and password names; passwords are never printed. |
+| **Reset-Auth.bat** | Deletes `auth-config.json` in the runtime and source folders; both locks return to off immediately (mtime check), no ComfyUI restart. |
+| **Forgot password / lost token** | `#recovery-dialog` opens from the unlock screen: use loopback on this PC or run `Reset-Auth.bat`. |
+
+Rate limits (12/30/240 per minute), the brute-force lock, `Origin`/`Host` checks and `data/audit.log` apply whenever a lock is on. Loopback remains exempt by default (`LCIM_AUTH_ALLOW_LOCALHOST=0` to require a token there too).
+
+### 10. Privacy
 
 - **Do not write prompts to the journal** — prompt text becomes `[hidden]`.
 - **Delete uploaded inputs after a run** — only the editor's own copies.
@@ -114,7 +128,7 @@ The forecast is a prediction, not a render. Review runs three VLM passes and is 
 - **Purge all** — journal, reports, temp uploads, mask drafts and saved tabs.
 - The service worker does not cache images, prompts or responses.
 
-### 10. Hardware and speed
+### 11. Hardware and speed
 
 | Speed | Steps | Model | Time on 6 GB |
 |---|---:|---|---|
@@ -124,7 +138,7 @@ The forecast is a prediction, not a render. Review runs three VLM passes and is 
 
 The app reads VRAM from `/system_stats` and applies a tier once. Before a render it releases Ollama VRAM with `keep_alive: 0`.
 
-### 11. Audit and limits
+### 12. Audit and limits
 
 - **ControlNet Canny locked** (`controlnet_ready: false`) because ComfyUI 0.45.0 broadcasts a 5D `Wan21` mean/std over a 4D latent (`RuntimeError: expanded size ... 1 vs 16`). Structure lock uses `VAEEncode` + low denoise + prompt.
 - **No PuLID/InstantID** for Qwen Image 2.1; identity is prompt/reference based.
@@ -132,7 +146,7 @@ The app reads VRAM from `/system_stats` and applies a tier once. Before a render
 - **Notifications** are local, not server push.
 - **Maximum mode** is slow; use it only for final images.
 
-### 12. Benchmarks (RTX 3050 6 GB)
+### 13. Benchmarks (RTX 3050 6 GB)
 
 Measured end-to-end through `/prompt`, warm cache. Reference rows are estimates. Full table and Before/After images: [`../README.md#benchmarks-on-a-real-rtx-3050-6-gb`](../README.md#benchmarks-on-a-real-rtx-3050-6-gb).
 
@@ -244,7 +258,21 @@ Dự đoán chỉ là ước lượng, không phải render. Đánh giá chạy 
 
 **Hình nền ứng dụng** nhận PNG, JPEG, WebP, GIF (tối đa khoảng 12 MB). Điều khiển: hiện/ẩn, độ mờ, làm mờ, lớp phủ, cách khớp (phủ kín/vừa khung/kéo giãn/lặp), vị trí (giữa/trên/dưới/trái/phải), cuộn. Tệp là Blob trong IndexedDB, không upload.
 
-### 9. Quyền riêng tư
+### 9. Khóa bảo mật
+
+Cả hai khóa **mặc định tắt**, editor mở thẳng và chip header bị ẩn. Bật một trong hai trong **Cài đặt → Dữ liệu → Bảo mật**; trúng token hoặc password đang bật là vào, client từ xa không có sẽ nhận 401/403.
+
+| Mục | Hành vi |
+|---|---|
+| **Khóa Token** | Khi bật, mở `#token-info-dialog`: token hiện tại, tệp lưu, route được bảo vệ và link `#token=` để sao chép. Token lấy từ `LCIM_AUTH_TOKEN` hoặc `data/auth-token.txt`. Tắt sẽ hiện cảnh báo rủi ro. |
+| **Khóa Password** | Thêm bao nhiêu password cũng được, độ dài tự do (từ 1 ký tự); chỉ lưu hash PBKDF2-SHA256 kèm salt. Nhiều password mở khóa song song; phiên nằm trong `sessionStorage` (reload giữ, đóng tab xóa). |
+| **Thẻ khôi phục** | Tải `.txt` ghi trạng thái token và tên password; không bao giờ in password. |
+| **Reset-Auth.bat** | Xóa `auth-config.json` trong runtime và source; cả hai khóa về tắt ngay (kiểm tra mtime), không cần khởi động lại ComfyUI. |
+| **Quên password / mất token** | `#recovery-dialog` mở từ màn hình mở khóa: dùng loopback trên PC này hoặc chạy `Reset-Auth.bat`. |
+
+Rate-limit (12/30/240 mỗi phút), khoá chống dò, kiểm tra `Origin`/`Host` và `data/audit.log` áp dụng khi có khóa. Loopback vẫn được miễn mặc định (`LCIM_AUTH_ALLOW_LOCALHOST=0` để bắt buộc token cả trên loopback).
+
+### 10. Quyền riêng tư
 
 - **Không ghi prompt vào nhật ký** — nội dung thành `[hidden]`.
 - **Tự xóa ảnh đầu vào sau khi chạy** — chỉ bản sao editor.
@@ -253,7 +281,7 @@ Dự đoán chỉ là ước lượng, không phải render. Đánh giá chạy 
 - **Xóa toàn bộ** — nhật ký, báo cáo, file tạm, nháp mask, tab đã lưu.
 - Service worker không cache ảnh, prompt hay phản hồi.
 
-### 10. Phần cứng và tốc độ
+### 11. Phần cứng và tốc độ
 
 | Tốc độ | Bước | Model | Thời gian trên 6 GB |
 |---|---:|---|---|
@@ -263,7 +291,7 @@ Dự đoán chỉ là ước lượng, không phải render. Đánh giá chạy 
 
 App đọc VRAM từ `/system_stats`, áp hồ sơ một lần. Trước khi vẽ, giải phóng VRAM Ollama bằng `keep_alive: 0`.
 
-### 11. Audit và giới hạn
+### 12. Audit và giới hạn
 
 - **ControlNet Canny khóa** (`controlnet_ready: false`) vì ComfyUI 0.45.0 broadcast mean/std 5D `Wan21` lên latent 4D (`RuntimeError: expanded size ... 1 vs 16`). Khóa cấu trúc dùng `VAEEncode` + denoise thấp + prompt.
 - **Không có PuLID/InstantID** cho Qwen Image 2.1; giữ chủ thể bằng prompt/ảnh tham chiếu.
@@ -271,7 +299,7 @@ App đọc VRAM từ `/system_stats`, áp hồ sơ một lần. Trước khi v�
 - **Thông báo** là cục bộ, không phải push server.
 - **Chế độ Tối đa** rất chậm; chỉ dùng cho ảnh cuối.
 
-### 12. Benchmark (RTX 3050 6 GB)
+### 13. Benchmark (RTX 3050 6 GB)
 
 Đo end-to-end qua `/prompt`, cache nóng. Dòng tham chiếu là ước tính. Bảng đầy đủ và ảnh Trước/Sau: [`../README.md#benchmark-thực-tế-trên-rtx-3050-6-gb`](../README.md#benchmark-thực-tế-trên-rtx-3050-6-gb).
 
@@ -383,7 +411,21 @@ Echapic Art 的核心服务是**本机私密图像到图像**编辑：保留原�
 
 **应用背景**支持 PNG、JPEG、WebP、GIF（约 12 MB 上限）。控件：显示/隐藏、透明度、模糊、可读性遮罩、适配（铺满/完整/拉伸/平铺）、位置（居中/顶部/底部/左侧/右侧）、滚动。文件是 IndexedDB 中的 Blob，从不上传。
 
-### 9. 隐私
+### 9. 安全锁
+
+两个锁**默认关闭**，编辑器直接打开且顶部芯片隐藏。在**设置 → 数据 → 安全**中开启任一锁；任一已启用的令牌或密码均可进入，否则远程客户端会收到 401/403。
+
+| 项目 | 行为 |
+|---|---|
+| **令牌锁** | 开启时打开 `#token-info-dialog`：当前令牌、保存文件、受保护路由与可复制的 `#token=` 链接。令牌来自 `LCIM_AUTH_TOKEN` 或 `data/auth-token.txt`。关闭时显示风险警告。 |
+| **密码锁** | 可添加任意数量、任意长度（至少 1 字符）的密码，仅以加盐 PBKDF2-SHA256 哈希保存。多个密码并行解锁；会话保存在 `sessionStorage`（刷新保留，关闭标签页清除）。 |
+| **恢复卡** | 下载 `.txt`，含令牌状态与密码名称；从不打印密码。 |
+| **Reset-Auth.bat** | 删除运行时与源码中的 `auth-config.json`；两个锁立即恢复关闭（mtime 检查），无需重启 ComfyUI。 |
+| **忘记密码 / 丢失令牌** | 从解锁界面打开 `#recovery-dialog`：在本机使用回环，或运行 `Reset-Auth.bat`。 |
+
+有锁时启用限流（12/30/240 每分钟）、防爆破锁定、`Origin`/`Host` 校验与 `data/audit.log`。回环默认免令牌（`LCIM_AUTH_ALLOW_LOCALHOST=0` 可要求回环也带令牌）。
+
+### 10. 隐私
 
 - **不把提示词写入日志** — 文本变为 `[hidden]`。
 - **运行后删除上传输入** — 只删编辑器自己的副本。
@@ -392,7 +434,7 @@ Echapic Art 的核心服务是**本机私密图像到图像**编辑：保留原�
 - **全部清除** — 日志、报告、临时上传、遮罩草稿与已保存标签。
 - Service Worker 不缓存图片、提示词或响应。
 
-### 10. 硬件与速度
+### 11. 硬件与速度
 
 | 速度 | 步数 | 模型 | 6 GB 耗时 |
 |---|---:|---|---|
@@ -402,7 +444,7 @@ Echapic Art 的核心服务是**本机私密图像到图像**编辑：保留原�
 
 应用从 `/system_stats` 读取显存并一次性应用档位。渲染前用 `keep_alive: 0` 释放 Ollama 显存。
 
-### 11. 审计与限制
+### 12. 审计与限制
 
 - **ControlNet Canny 锁定**（`controlnet_ready: false`），因为 ComfyUI 0.45.0 把 5D `Wan21` mean/std 广播到 4D latent（`RuntimeError: expanded size ... 1 vs 16`）。结构锁定用 `VAEEncode` + 低 denoise + 提示词。
 - **Qwen Image 2.1 没有 PuLID/InstantID**；用提示词/参考图保持一致性。
@@ -410,7 +452,7 @@ Echapic Art 的核心服务是**本机私密图像到图像**编辑：保留原�
 - **通知**是本地通知，不是服务器推送。
 - **最大模式**很慢；只用于最终图片。
 
-### 12. 基准（RTX 3050 6 GB）
+### 13. 基准（RTX 3050 6 GB）
 
 通过 `/prompt` 端到端测量，热缓存。参考行为估计值。完整表格与前后对比图：[`../README.md#rtx-3050-6-gb-实测基准`](../README.md#rtx-3050-6-gb-实测基准)。
 
