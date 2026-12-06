@@ -8,6 +8,7 @@
 # Usage:
 #   .\scripts\fetch-models.ps1                 # all three
 #   .\scripts\fetch-models.ps1 -Model sam
+#   .\scripts\fetch-models.ps1 -Tier saver     # tier defaults (saver/balanced/pro)
 #   .\scripts\fetch-models.ps1 -Model sam,birefnet -DryRun
 #   .\scripts\fetch-models.ps1 -Root "D:\ComfyUI\models" -VerifyHash
 #
@@ -19,6 +20,9 @@
 param(
     [ValidateSet("all", "sam", "birefnet", "controlnet")]
     [string[]]$Model = @("all"),
+    # Tier defaults, used only when -Model is not passed explicitly.
+    [ValidateSet("saver", "balanced", "pro")]
+    [string]$Tier = "",
     # Point this at the runtime's ComfyUI folder, not the repo root.
     [string]$Root = "",
     [switch]$DryRun,
@@ -33,6 +37,17 @@ if (-not $Root) {
 }
 if (-not (Test-Path (Join-Path $Root "models"))) {
     throw "ComfyUI folder not found: $Root. Run prepare-runtime.ps1 first, or pass -Root."
+}
+
+# Tier defaults keep the 2.26 GB ControlNet (disabled on ComfyUI 0.45.0) for
+# pro machines only. An explicit -Model always wins.
+$TierModels = @{
+    saver    = @("sam", "birefnet")
+    balanced = @("sam", "birefnet")
+    pro      = @("all")
+}
+if ($Tier -and -not $PSBoundParameters.ContainsKey("Model")) {
+    $Model = $TierModels[$Tier]
 }
 
 $Models = @(
@@ -90,8 +105,16 @@ if (-not $curl -and -not $DryRun) {
     Write-Warning "curl.exe was not found; falling back to Invoke-WebRequest (no resume)."
 }
 
+$selected = @(Select-Models)
+$plannedBytes = 0L
+foreach ($item in $selected) { $plannedBytes += $item.Bytes }
+Write-Host ""
+Write-Host ("Planned download size: {0} for {1} item(s)." -f (Format-Size $plannedBytes), $selected.Count)
+
 $failed = @()
-foreach ($item in Select-Models) {
+$results = @()
+$neededBytes = 0L
+foreach ($item in $selected) {
     $dir = Join-Path $Root (Join-Path "models" $item.Dir)
     $dest = Join-Path $dir $item.File
     $part = "$dest.part"
@@ -102,55 +125,84 @@ foreach ($item in Select-Models) {
     Write-Host "   expected $(Format-Size $item.Bytes) ($($item.Bytes) bytes)"
     if ($item.Note) { Write-Host "   note: $($item.Note)" }
 
+    $status = "pending"
+    $download = $true
     if (Test-Path $dest) {
         $actual = (Get-Item $dest).Length
         if ($actual -eq $item.Bytes) {
             if ($VerifyHash) {
                 Write-Host "   checking SHA-256 ..." -NoNewline
                 $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLower()
-                if ($hash -eq $item.Sha) { Write-Host " OK" }
-                else { Write-Host " MISMATCH"; $failed += $item.Name; if (-not $Force) { continue } }
+                if ($hash -eq $item.Sha) {
+                    Write-Host " OK"
+                    $status = "present (verified)"
+                    $download = $false
+                } else {
+                    Write-Host " MISMATCH"
+                    if (-not $Force) {
+                        $failed += $item.Name
+                        $status = "hash mismatch"
+                        $download = $false
+                    }
+                }
             } else {
                 Write-Host "   already present with the expected size (use -VerifyHash to check the digest)."
-                continue
+                $status = "present"
+                $download = $false
             }
         } elseif (-not $Force) {
             Write-Warning "   size mismatch: found $actual bytes, expected $($item.Bytes). Re-run with -Force to replace."
             $failed += $item.Name
-            continue
+            $status = "size mismatch"
+            $download = $false
         }
     }
 
-    if ($DryRun) {
+    if ($download) { $neededBytes += $item.Bytes }
+    if ($download -and $DryRun) {
         Write-Host "   dry run: would download."
-        continue
+        $status = "dry run"
+        $download = $false
     }
 
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    try {
-        if ($curl) {
-            & $curl --fail --location --retry 3 --retry-delay 2 --continue-at - --output $part $item.Url
-            if ($LASTEXITCODE -ne 0) { throw "curl exited with $LASTEXITCODE" }
-        } else {
-            Invoke-WebRequest -Uri $item.Url -OutFile $part -UseBasicParsing
+    if ($download) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        try {
+            if ($curl) {
+                & $curl --fail --location --retry 3 --retry-delay 2 --continue-at - --output $part $item.Url
+                if ($LASTEXITCODE -ne 0) { throw "curl exited with $LASTEXITCODE" }
+            } else {
+                Invoke-WebRequest -Uri $item.Url -OutFile $part -UseBasicParsing
+            }
+            $actual = (Get-Item $part).Length
+            if ($actual -ne $item.Bytes) {
+                throw "size mismatch after download: $actual bytes, expected $($item.Bytes). The .part file is kept for resume."
+            }
+            if ($VerifyHash) {
+                $hash = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToLower()
+                if ($hash -ne $item.Sha) { throw "SHA-256 mismatch: $hash" }
+            }
+            Move-Item -LiteralPath $part -Destination $dest -Force
+            Write-Host "   done: $(Format-Size $actual)"
+            $status = "downloaded"
+        } catch {
+            Write-Warning "   failed: $($_.Exception.Message)"
+            $failed += $item.Name
+            $status = "failed"
         }
-        $actual = (Get-Item $part).Length
-        if ($actual -ne $item.Bytes) {
-            throw "size mismatch after download: $actual bytes, expected $($item.Bytes). The .part file is kept for resume."
-        }
-        if ($VerifyHash) {
-            $hash = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToLower()
-            if ($hash -ne $item.Sha) { throw "SHA-256 mismatch: $hash" }
-        }
-        Move-Item -LiteralPath $part -Destination $dest -Force
-        Write-Host "   done: $(Format-Size $actual)"
-    } catch {
-        Write-Warning "   failed: $($_.Exception.Message)"
-        $failed += $item.Name
+    }
+
+    $results += [pscustomobject]@{
+        Name   = $item.Name
+        Size   = Format-Size $item.Bytes
+        Status = $status
     }
 }
 
 Write-Host ""
+Write-Host ("Download needed: {0}." -f (Format-Size $neededBytes))
+Write-Host "Summary"
+$results | Format-Table -AutoSize | Out-String | Write-Host
 if ($failed.Count) {
     Write-Warning "Some models failed: $($failed -join ', ')"
     exit 1

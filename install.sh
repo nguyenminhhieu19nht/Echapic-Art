@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Echapic Art - macOS/Linux helper (v1.0.3)
+# Echapic Art - macOS/Linux helper (v1.0.4-beta)
 #
-# NOT VERIFIED on macOS or Linux in this release. The tested path is
-# Windows Portable + python_embeded. This script installs a minimal ComfyUI
-# checkout, copies the custom nodes and prints the next steps.
+# NOT VERIFIED on macOS or Linux. The tested path is Windows Portable +
+# python_embeded. This script detects the hardware, writes editor-config.json,
+# installs a minimal ComfyUI checkout, copies the custom nodes and prints the
+# next steps.
 #
 # Usage:
 #   ./install.sh
@@ -20,7 +21,7 @@ while [[ $# -gt 0 ]]; do
     --dir) COMFY_DIR="$2"; shift 2 ;;
     --skip-venv) SKIP_VENV=1; shift ;;
     -h|--help)
-      sed -n '2,16p' "$0"
+      sed -n '2,12p' "$0"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -35,9 +36,62 @@ need git
 need python3
 need curl
 
-echo "Echapic Art installer (macOS/Linux helper)"
+echo "Echapic Art installer (macOS/Linux helper, v1.0.4-beta)"
 echo "Repository: ${ROOT}"
 echo "ComfyUI:    ${COMFY_DIR}"
+echo
+echo "NOTE: macOS/Linux support is UNVERIFIED. The tested path is Windows"
+echo "      Portable + python_embeded; treat this script as a starting point."
+echo
+
+# --- Hardware detection --------------------------------------------------
+# Same module as Windows: python launcher.py --detect prints JSON. Parsing is
+# done with Python so the script keeps working without jq.
+echo "Detecting hardware..."
+DETECT_JSON="$(python3 "${ROOT}/launcher.py" --detect)"
+printf '%s' "${DETECT_JSON}" | python3 -c '
+import json, sys
+
+d = json.load(sys.stdin)
+gpu = d.get("gpu") or {}
+vram = gpu.get("vram_gb")
+ram = d.get("ram_gb")
+disk = d.get("free_disk_gb")
+comfy = d.get("comfyui") or {}
+ollama = d.get("ollama") or {}
+if ollama.get("running"):
+    ollama_state = "running"
+elif ollama.get("installed"):
+    ollama_state = "installed"
+else:
+    ollama_state = "not installed"
+fmt = lambda value, suffix: ("%g %s" % (value, suffix)) if value is not None else "unknown"
+print("Hardware summary")
+print("  GPU:     %s" % (gpu.get("name") or "not detected"))
+print("  VRAM:    %s" % (fmt(vram, "GB") if vram is not None else "unknown"))
+print("  RAM:     %s" % fmt(ram, "GB"))
+print("  Disk:    %s" % (fmt(disk, "GB free") if disk is not None else "unknown"))
+print("  ComfyUI: %s" % ("found" if comfy.get("present") else "missing"))
+print("  Ollama:  %s" % ollama_state)
+print("  Tier:    %s" % d.get("tier", "balanced"))
+for warning in d.get("warnings", []):
+    print("WARNING: %s" % warning)
+'
+echo
+
+# --- editor-config.json --------------------------------------------------
+CONFIG_JSON="$(python3 "${ROOT}/launcher.py" --write-config)"
+printf '%s' "${CONFIG_JSON}" | python3 -c '
+import json, sys
+
+d = json.load(sys.stdin)
+c = d.get("config") or {}
+print("Wrote %s" % d.get("config_path", "editor-config.json"))
+print("  tier %s | resolution %s | speed %s" % (
+    c.get("tier"), c.get("resolution"), c.get("speed")))
+print("  auth token: %s" % c.get("auth_token"))
+print("  keep this file private; it is listed in .gitignore.")
+'
 echo
 
 if [[ ! -d "${COMFY_DIR}/.git" ]]; then
@@ -102,5 +156,5 @@ Next steps
    Use Tailscale Serve only. Never Funnel, never --listen 0.0.0.0.
    ComfyUI has no login, so remote access is an RCE risk.
 
-This script has not been verified on macOS or Linux in v1.0.3.
+This script has not been verified on macOS or Linux in v1.0.4-beta.
 EOF

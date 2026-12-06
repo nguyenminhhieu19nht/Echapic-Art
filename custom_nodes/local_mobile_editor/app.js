@@ -12,6 +12,48 @@ sessionStorage.setItem("qwen-editor-client-v2", clientId);
 // confirmation sheets so a synthetic click can change a setting.
 const E2E = new URLSearchParams(location.search).has("e2e");
 
+// v1.0.4-beta: a request from another device needs an access token. Loopback
+// keeps working without one, so the desktop app and the CDP tests never see the gate.
+const AUTH_KEY = "lcim-auth-token-v1";
+let authToken = "";
+let authRequired = false;
+function captureAuthToken() {
+    try {
+        const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+        const query = new URLSearchParams(location.search);
+        const incoming = hash.get("token") || query.get("token");
+        if (incoming) {
+            authToken = incoming.trim();
+            localStorage.setItem(AUTH_KEY, authToken);
+            hash.delete("token");
+            query.delete("token");
+            const rest = hash.toString();
+            const search = query.toString();
+            history.replaceState(null, "", `${location.pathname}${search ? `?${search}` : ""}${rest ? `#${rest}` : ""}`);
+        } else {
+            authToken = localStorage.getItem(AUTH_KEY) || "";
+        }
+    } catch {
+        authToken = "";
+    }
+}
+captureAuthToken();
+function authHeaders() {
+    return authToken ? { Authorization: `Bearer ${authToken}` } : {};
+}
+// <img> and WebSocket URLs cannot carry a header, so they get ?token= instead.
+function withToken(url) {
+    if (!authToken) return url;
+    try {
+        const parsed = new URL(url, location.href);
+        if (parsed.origin !== location.origin) return url;
+        if (!parsed.searchParams.has("token")) parsed.searchParams.set("token", authToken);
+        return parsed.pathname + parsed.search;
+    } catch {
+        return url;
+    }
+}
+
 const DEFAULT_SETTINGS = {
     language: "en", theme: "light", themeId: "qwen", customTheme: null, avatar: "",
     resolution: 768, speed: "balanced", quality: true, exportFormat: "png", exportQuality: 92, showCost: true,
@@ -1459,12 +1501,12 @@ function restore() {
 }
 
 function inputURL(name) {
-    return `/view?${new URLSearchParams({ filename: name, type: "input" })}`;
+    return withToken(`/view?${new URLSearchParams({ filename: name, type: "input" })}`);
 }
 
 function outputURL(image) {
-    return `/view?${new URLSearchParams({ filename: image.filename,
-        subfolder: image.subfolder || "", type: image.type || "output" })}`;
+    return withToken(`/view?${new URLSearchParams({ filename: image.filename,
+        subfolder: image.subfolder || "", type: image.type || "output" })}`);
 }
 
 function duration(seconds) {
@@ -4372,7 +4414,7 @@ function showSampling(tab, value, max) {
 
 function connectProgress() {
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const current = new WebSocket(`${protocol}//${location.host}/ws?clientId=${encodeURIComponent(clientId)}`);
+    const current = new WebSocket(`${protocol}//${location.host}/ws?clientId=${encodeURIComponent(clientId)}${authToken ? `&token=${encodeURIComponent(authToken)}` : ""}`);
     socket = current;
     current.onmessage = event => {
         if (typeof event.data !== "string") return;
@@ -5302,6 +5344,13 @@ function installNetworkAudit() {
             if (settings.offlineMode && !entry.local) {
                 return Promise.reject(new Error("Offline mode blocks external requests"));
             }
+            if (entry.local && authToken) {
+                const options = init ? { ...init } : {};
+                const headers = new Headers(options.headers || (typeof input === "object" && input?.headers) || {});
+                if (!headers.has("Authorization")) headers.set("Authorization", `Bearer ${authToken}`);
+                options.headers = headers;
+                init = options;
+            }
         }
         return baseFetch(input, init);
     };
@@ -6006,31 +6055,116 @@ async function registerServiceWorker() {
     try { await navigator.serviceWorker.register("/mobile/sw.js", { scope: "/mobile" }); } catch { }
 }
 
-bindSettings();
-bindMask();
-bindUpgrade();
-bindV103();
-restore();
-applyPreferences();
-loadAppBackground();
-loadServerConfig();
-refreshServerStatus();
-registerServiceWorker();
-connectProgress();
-refreshTraces(selected());
-scanPending();
-setInterval(() => { if (selected()?.busy) renderStatus(); }, 1000);
-setInterval(nextTip, 30000);
-setInterval(refreshServerStatus, 30000);
-for (const tab of tabs) {
-    if (tab.jobId) track(tab);
-    if (tab.mode === "sequence" && tab.busy) {
-        if (tab.images.length !== tab.totalRounds || tab.images.some(image => !image.uploaded)) {
-            tab.busy = false;
-            setTabStatus(tab, "Lỗi: Ảnh chưa tải xong trước khi trang được mở lại.", "Có lỗi");
-            continue;
+/* Remote access gate: probe the server, then ask for the token once. */
+async function ensureAuth() {
+    let status = null;
+    try {
+        const response = await fetch("/mobile/auth/status", { cache: "no-store", headers: authHeaders() });
+        if (response.ok) status = await response.json();
+    } catch { }
+    if (!status || !status.enabled) return true;
+    authRequired = Boolean(status.required);
+    const chip = $("#auth-chip");
+    if (chip) {
+        chip.hidden = !authRequired;
+        chip.textContent = text("Đã khoá", "Locked");
+        chip.classList.toggle("unlocked", Boolean(status.authenticated));
+        if (status.authenticated) chip.textContent = text("Đã mở khoá", "Unlocked");
+        chip.onclick = () => promptForToken();
+    }
+    if (!authRequired || status.authenticated) return true;
+    return promptForToken();
+}
+
+function promptForToken() {
+    const dialog = $("#auth-dialog");
+    if (!dialog) return Promise.resolve(false);
+    const field = $("#auth-token");
+    const note = $("#auth-status");
+    const button = $("#auth-save");
+    field.value = "";
+    note.hidden = true;
+    note.textContent = "";
+    if (!dialog.open) dialog.showModal();
+    setTimeout(() => field.focus(), 60);
+    return new Promise(resolve => {
+        let settled = false;
+        const finish = value => {
+            if (settled) return;
+            settled = true;
+            button.removeEventListener("click", submit);
+            field.removeEventListener("keydown", onKey);
+            dialog.removeEventListener("close", onClose);
+            if (dialog.open) dialog.close();
+            resolve(value);
+        };
+        const submit = async () => {
+            const candidate = field.value.trim();
+            if (!candidate) { field.focus(); return; }
+            button.disabled = true;
+            button.textContent = text("Đang kiểm tra…", "Checking…");
+            let ok = false;
+            try {
+                const response = await fetch("/mobile/auth/status", {
+                    cache: "no-store",
+                    headers: { Authorization: `Bearer ${candidate}` },
+                });
+                ok = response.ok ? Boolean((await response.json())?.authenticated) : false;
+            } catch { ok = false; }
+            button.disabled = false;
+            button.textContent = text("Mở khoá", "Unlock");
+            if (ok) {
+                authToken = candidate;
+                localStorage.setItem(AUTH_KEY, authToken);
+                toast(text("Đã mở khoá trình chỉnh sửa.", "Editor unlocked."));
+                finish(true);
+                location.reload();
+            } else {
+                note.hidden = false;
+                note.textContent = text(
+                    "Token không đúng. Xem lại token trong cửa sổ console của ComfyUI.",
+                    "That token is wrong. Check the token in the ComfyUI console window.");
+            }
+        };
+        const onKey = event => { if (event.key === "Enter") { event.preventDefault(); submit(); } };
+        const onClose = () => finish(false);
+        button.addEventListener("click", submit);
+        field.addEventListener("keydown", onKey);
+        dialog.addEventListener("close", onClose);
+    });
+}
+
+async function boot() {
+    const unlocked = await ensureAuth();
+    bindSettings();
+    bindMask();
+    bindUpgrade();
+    bindV103();
+    restore();
+    applyPreferences();
+    loadAppBackground();
+    if (unlocked) {
+        loadServerConfig();
+        refreshServerStatus();
+        registerServiceWorker();
+        connectProgress();
+        refreshTraces(selected());
+        scanPending();
+    }
+    setInterval(() => { if (selected()?.busy) renderStatus(); }, 1000);
+    setInterval(nextTip, 30000);
+    setInterval(refreshServerStatus, 30000);
+    for (const tab of tabs) {
+        if (tab.jobId) track(tab);
+        if (tab.mode === "sequence" && tab.busy) {
+            if (tab.images.length !== tab.totalRounds || tab.images.some(image => !image.uploaded)) {
+                tab.busy = false;
+                setTabStatus(tab, "Lỗi: Ảnh chưa tải xong trước khi trang được mở lại.", "Có lỗi");
+                continue;
+            }
+            for (const task of tab.sequenceJobs) trackSequence(tab, task);
+            scheduleSequence(tab);
         }
-        for (const task of tab.sequenceJobs) trackSequence(tab, task);
-        scheduleSequence(tab);
     }
 }
+boot();

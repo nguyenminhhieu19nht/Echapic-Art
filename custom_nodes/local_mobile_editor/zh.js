@@ -434,5 +434,19 @@ window.ECL_ZH = {
   "Four editing modes": "四种编辑模式",
   "M / D / A / T — choose how this tab works.": "M / D / A / T —— 选择此标签的工作方式。",
   "Text-to-Image mode": "文字生成模式",
-  "Draft created · switched to Manual for masking.": "初稿已生成 · 已切换到手动模式以便涂抹遮罩。"
+  "Draft created · switched to Manual for masking.": "初稿已生成 · 已切换到手动模式以便涂抹遮罩。",
+  "Unlock this editor": "解锁此编辑器",
+  "This server is reachable from another device, so it needs your access token.": "此服务器可从其他设备访问，因此需要访问令牌。",
+  "Access token": "访问令牌",
+  "Paste the token shown in the ComfyUI console": "粘贴 ComfyUI 控制台中显示的令牌",
+  "Find it in the console window where ComfyUI started: [Echapic Art] Mobile access token. It is also stored in custom_nodes/local_mobile_editor/data/auth-token.txt.": "在启动 ComfyUI 的控制台窗口中查找：[Echapic Art] Mobile access token。它也保存在 custom_nodes/local_mobile_editor/data/auth-token.txt。",
+  "Unlock": "解锁",
+  "Checking…": "正在检查…",
+  "That token is wrong. Check the token in the ComfyUI console window.": "令牌不正确。请检查 ComfyUI 控制台窗口中的令牌。",
+  "Editor unlocked.": "编辑器已解锁。",
+  "Locked": "已锁定",
+  "Unlocked": "已解锁",
+  "Unlock remote access": "解锁远程访问",
+  "Beta": "测试版",
+  "Beta build: send feedback through GitHub Issues": "测试版：请通过 GitHub Issues 发送反馈"
 };

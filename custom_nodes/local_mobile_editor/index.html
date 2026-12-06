@@ -15,9 +15,10 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="brand-mark" id="brand-mark" aria-hidden="true">E</span><div><strong id="brand-title">Echapic Art</strong><span data-en="AI photo editor">Chỉnh sửa ảnh AI</span></div></div>
+    <div class="brand"><span class="brand-mark" id="brand-mark" aria-hidden="true">E</span><div><strong id="brand-title">Echapic Art</strong><span data-en="AI photo editor">Chỉnh sửa ảnh AI</span></div><span class="beta-badge" id="beta-badge" title="Bản thử nghiệm: hãy gửi phản hồi qua GitHub Issues" data-en="Beta" data-title-en="Beta build: send feedback through GitHub Issues">Beta</span></div>
     <div class="top-actions">
       <button id="server-chip" class="server-chip" type="button" title="Trạng thái máy chủ ComfyUI" aria-label="Trạng thái máy chủ ComfyUI"><span class="server-dot" aria-hidden="true"></span><span id="server-label">Máy chủ</span></button>
+      <button id="auth-chip" class="server-chip auth-chip" type="button" title="Mở khoá truy cập từ xa" aria-label="Mở khoá truy cập từ xa" hidden></button>
       <a class="advanced" href="/" title="Mở giao diện ComfyUI đầy đủ" aria-label="Mở giao diện ComfyUI đầy đủ"><span class="advanced-icon" aria-hidden="true">↗</span><span class="advanced-label" data-en="ComfyUI">ComfyUI gốc</span></a>
       <button id="settings-open" class="icon-button settings-open" type="button" title="Cài đặt" aria-label="Mở cài đặt" aria-haspopup="dialog" aria-controls="settings-dialog"><span aria-hidden="true">⚙</span><span class="settings-label" data-en="Settings">Cài đặt</span></button>
     </div>
@@ -735,7 +736,7 @@
           </div>
         </section>
       </div>
-      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.3.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.3.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
+      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.4-beta.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.4-beta.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
     </div>
   </dialog>
 
@@ -751,6 +752,19 @@
   </aside>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="auth-dialog" class="sheet-dialog auth-dialog" aria-labelledby="auth-title">
+    <div class="sheet narrow">
+      <header class="sheet-head"><div class="sheet-heading"><div><h2 id="auth-title" data-en="Unlock this editor">Mở khoá trình chỉnh sửa</h2><p data-en="This server is reachable from another device, so it needs your access token.">Máy chủ này truy cập được từ thiết bị khác nên cần token truy cập.</p></div></div></header>
+      <div class="sheet-body">
+        <label class="field-label" for="auth-token" data-en="Access token">Token truy cập</label>
+        <input id="auth-token" class="oc-input" type="password" autocomplete="current-password" spellcheck="false" placeholder="Paste the token shown in the ComfyUI console" data-placeholder-en="Paste the token shown in the ComfyUI console">
+        <p class="field-hint" id="auth-hint" data-en="Find it in the console window where ComfyUI started: [Echapic Art] Mobile access token. It is also stored in custom_nodes/local_mobile_editor/data/auth-token.txt.">Xem trong cửa sổ console khi ComfyUI khởi động: [Echapic Art] Mobile access token. Token cũng được lưu ở custom_nodes/local_mobile_editor/data/auth-token.txt.</p>
+        <p class="settings-hint" id="auth-status" hidden></p>
+      </div>
+      <footer class="sheet-foot"><button id="auth-save" class="run" type="button" data-en="Unlock">Mở khoá</button></footer>
+    </div>
+  </dialog>
 
   <dialog id="confirm-dialog" class="sheet-dialog" aria-labelledby="confirm-title">
     <div class="sheet narrow">

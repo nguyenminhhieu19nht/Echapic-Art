@@ -25,6 +25,8 @@ from PIL import Image
 from server import PromptServer
 
 from comfy_api.latest import ComfyExtension, io
+
+from . import security
 from comfy_execution.utils import get_executing_context
 from comfy_extras.nodes_qwen import TextEncodeQwenImage21
 
@@ -1301,6 +1303,19 @@ async def mobile_vlm_analyze(request):
     })
 
 
+def _auth_status(request):
+    try:
+        return security.status_for(request)
+    except Exception:
+        return {"enabled": False, "required": False, "local": True, "authenticated": True}
+
+
+@PromptServer.instance.routes.get("/mobile/auth/status")
+async def mobile_auth_status(request):
+    """Public probe used by the token gate before any other route is reachable."""
+    return web.json_response(_auth_status(request), headers={"Cache-Control": "no-store"})
+
+
 @PromptServer.instance.routes.get("/mobile/config")
 async def mobile_config(request):
     headers = {"Cache-Control": "no-store"}
@@ -1323,7 +1338,8 @@ async def mobile_config(request):
     except Exception:
         pass
     return web.json_response({
-        "version": "1.0.3",
+        "version": "1.0.4-beta",
+        "auth": _auth_status(request),
         "vlm_enabled": _enabled(),
         "vlm_thinking": _thinking_enabled(),
         "translate": _translate_enabled(),
@@ -2267,4 +2283,9 @@ try:  # Optional tools must never break startup when a model is missing.
     _lcim_tools.install()
 except Exception as _tools_error:  # pragma: no cover
     logging.warning("LCIM optional tools unavailable: %s", _tools_error)
+
+try:  # Auth guard goes first in the chain; must be registered before app start.
+    security.install()
+except Exception as _security_error:  # pragma: no cover
+    logging.warning("LCIM auth guard unavailable: %s", _security_error)
 

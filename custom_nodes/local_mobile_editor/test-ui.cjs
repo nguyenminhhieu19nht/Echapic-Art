@@ -137,6 +137,56 @@ async function waitFor(expression, timeout = 8000) {
     throw new Error(`timeout: ${expression}`);
 }
 
+/* v1.0.4-beta auth: exercise the remote guard from loopback with a test header. */
+function readAuthToken() {
+    const candidates = [
+        path.join(__dirname, "data", "auth-token.txt"),
+        path.resolve(__dirname, "..", "..", "ComfyUI_windows_portable", "ComfyUI",
+            "custom_nodes", "local_mobile_editor", "data", "auth-token.txt"),
+        path.resolve(__dirname, "..", "..", "ComfyUI", "custom_nodes", "local_mobile_editor", "data", "auth-token.txt"),
+    ];
+    for (const file of candidates) {
+        try { return fs.readFileSync(file, "utf8").trim(); } catch { }
+    }
+    return "";
+}
+
+async function requestStatus(pathname, headers = {}) {
+    try {
+        const response = await fetch(`${BASE}${pathname}`, { headers, cache: "no-store" });
+        return response.status;
+    } catch {
+        return 0;
+    }
+}
+
+async function testAuthGuard(token) {
+    const reset = { "X-LCIM-Reset-Rate": "1" };
+    await requestStatus("/mobile/auth/status", reset);
+    const forced = { "X-LCIM-Force-Remote": "1" };
+    const status = await (await fetch(`${BASE}/mobile/auth/status`, { headers: forced, cache: "no-store" })).json();
+    assert(status.enabled === true, "auth guard should be enabled");
+    assert(status.local === false, "force-remote should look non-local");
+    assert((await requestStatus("/mobile/config", forced)) === 401, "missing token should be 401");
+    assert((await requestStatus("/mobile/config", { ...forced, Authorization: "Bearer not-the-token" })) === 403, "bad token should be 403");
+    assert((await requestStatus("/history", forced)) === 401, "root ComfyUI route should be protected");
+    assert((await requestStatus("/mobile/app.js", forced)) === 200, "editor shell must load before unlock");
+    assert((await requestStatus("/mobile/config", { ...forced, Origin: "https://evil.example" })) === 403, "foreign Origin should be 403");
+    if (token) {
+        assert((await requestStatus("/mobile/config", { ...forced, Authorization: `Bearer ${token}` })) === 200, "valid token should be 200");
+        assert((await requestStatus(`/mobile/auth/status?token=${encodeURIComponent(token)}`, forced)) === 200, "query token should work for img/ws URLs");
+    }
+    // Brute force past the failure budget, then confirm the client is throttled.
+    let limited = false;
+    for (let index = 0; index < 30; index++) {
+        const code = await requestStatus("/mobile/config", { ...forced, Authorization: `Bearer bad-${index}` });
+        if (code === 429) { limited = true; break; }
+    }
+    assert(limited, "repeated bad tokens should trigger 429");
+    await requestStatus("/mobile/auth/status", reset);
+    console.log("PASS auth guard", { tokenChecked: Boolean(token) });
+}
+
 async function main() {
     const fixture = await uploadFixture();
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), "lcim-cdp-"));
@@ -402,6 +452,7 @@ async function main() {
         const output = path.join(OUTPUT, "ui-test-320.png");
         fs.writeFileSync(output, Buffer.from(shot.data, "base64"));
         console.log("PASS ui test", { output });
+        await testAuthGuard(readAuthToken());
     } finally {
         try { ws?.close(); } catch { }
         edge.kill();

@@ -47,6 +47,7 @@ desktop.ini
 # Local secrets and environment overrides
 .env
 .env.*
+/editor-config.json
 
 # Local-only development notes and one-off scripts. They are useful on the
 # author's machine but are not part of the public product.

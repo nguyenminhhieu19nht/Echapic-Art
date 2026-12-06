@@ -1,6 +1,6 @@
 # Echapic Art — `local_mobile_editor`
 
-> Version **1.0.3** (2026-12-06). This custom node serves the `/mobile` PWA (alias `/editor`) and the JSON routes used by the editor.
+> Version **1.0.4-beta** (2026-12-07). This custom node serves the `/mobile` PWA (alias `/editor`) and the JSON routes used by the editor. Its core service is local, private **image-to-image** editing; SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools.
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 
@@ -9,6 +9,8 @@
 ## English
 
 ### What this node does
+
+This node serves local, private **image-to-image** editing as the core service; SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools.
 
 - Serves the responsive PWA: `index.html`, `app.js`, `style.css`, `zh.js`, `sw.js`, `manifest.webmanifest`, icons.
 - Builds the Qwen Image 2.1 graph and adds the `LcimSmartQwenImage21` and `LcimEmptyQwenLatent` nodes.
@@ -75,6 +77,8 @@ C:\Users\doget\.lmstudio\.internal\utils\node.exe test-editor.cjs
 
 ### Node này làm gì
 
+Node này phục vụ **image-to-image cục bộ, riêng tư** làm dịch vụ cốt lõi; SAM 3.1, BiRefNet, Tạo ảnh từ văn bản và VLM là công cụ hỗ trợ.
+
 - Phục vụ PWA responsive: `index.html`, `app.js`, `style.css`, `zh.js`, `sw.js`, `manifest.webmanifest`, icon.
 - Dựng graph Qwen Image 2.1 và thêm node `LcimSmartQwenImage21`, `LcimEmptyQwenLatent`.
 - Thêm phân tích VLM, dự đoán, autotune, đánh giá, báo cáo, kho công thức và nhật ký chạy.
@@ -138,6 +142,8 @@ C:\Users\doget\.lmstudio\.internal\utils\node.exe test-editor.cjs
 ## 中文
 
 ### 这个节点做什么
+
+本节点以**本机私密图像到图像**编辑为核心服务；SAM 3.1、BiRefNet、文字生成与 VLM 是辅助工具。
 
 - 提供响应式 PWA：`index.html`、`app.js`、`style.css`、`zh.js`、`sw.js`、`manifest.webmanifest`、图标。
 - 构建 Qwen Image 2.1 图，并加入 `LcimSmartQwenImage21`、`LcimEmptyQwenLatent` 节点。

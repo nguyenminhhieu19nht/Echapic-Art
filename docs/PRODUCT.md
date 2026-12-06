@@ -1,6 +1,6 @@
 # Echapic Art — Product Guide
 
-**Version 1.0.3 · 2026-12-06**
+**Version 1.0.4-beta · 2026-12-07**
 
 This is the detailed product document. For a quick scan, start with [`../README.md`](../README.md). For installation, see [`SETUP.md`](SETUP.md); for the feature/settings reference, [`FEATURES.md`](FEATURES.md); for screenshots, [`UI.md`](UI.md).
 
@@ -12,13 +12,13 @@ This is the detailed product document. For a quick scan, start with [`../README.
 
 ### 1. What Echapic Art is
 
-Echapic Art is a local AI photo editor for Windows. The editor, the image model and the records run on your own PC. It is built around three parts:
+Echapic Art is a local, private **image-to-image** photo editor for Windows. Its core service is editing an image you already have: keep the subject's identity and fine detail, paint a region to inpaint, expand the frame to outpaint, and match colour in CIELAB so the result blends into the original. The editor, the image model and the records run on your own PC. It is built around three parts:
 
 1. **ComfyUI** — the local inference server. It loads Qwen Image 2.1 and executes the graph the editor builds.
 2. **`local_mobile_editor` custom node** — serves `/mobile` (alias `/editor`), adds VLM analysis, forecasting, review, reports, recipes, privacy routes and the run journal.
 3. **A PWA** — one responsive interface for desktop, Android and iOS, installable to the home screen.
 
-The name combines **E**dit · **Cha**nge · **Pic**ture · **Art**. The product is designed for people who want natural-language editing without uploading photos to a cloud service, and who accept the trade-off of running a 6–20 GB model on their own GPU.
+SAM 3.1 (object selection), BiRefNet (background cutout), Text-to-Image (`T` mode) and the VLM planner are **supporting tools** around the image-to-image core. The name combines **E**dit · **Cha**nge · **Pic**ture · **Art**. The product is designed for people who want natural-language image editing without uploading photos to a cloud service, and who accept the trade-off of running a 6–20 GB model on their own GPU.
 
 ### 2. Design principles
 
@@ -208,13 +208,13 @@ None of the runtime data directories are tracked by Git.
 
 ### 1. Sản phẩm là gì?
 
-Echapic Art là trình chỉnh sửa ảnh AI chạy cục bộ trên Windows. Editor, model và nhật ký đều nằm trên PC của bạn. Sản phẩm gồm ba phần:
+Echapic Art là trình **chỉnh sửa ảnh image-to-image cục bộ, riêng tư** trên Windows. Dịch vụ cốt lõi là chỉnh sửa một ảnh bạn đã có: giữ danh tính và chi tiết chủ thể, tô vùng để inpaint, mở rộng khung để outpaint, và khớp màu trong CIELAB để kết quả hòa vào ảnh gốc. Editor, model và nhật ký đều nằm trên PC của bạn. Sản phẩm gồm ba phần:
 
 1. **ComfyUI** — server suy luận cục bộ, nạp Qwen Image 2.1 và chạy graph do editor dựng.
 2. **Custom node `local_mobile_editor`** — phục vụ `/mobile` (alias `/editor`), thêm phân tích VLM, dự đoán, đánh giá, báo cáo, công thức prompt, route quyền riêng tư và nhật ký chạy.
 3. **PWA** — một giao diện responsive cho máy tính, Android và iOS, cài được lên màn hình chính.
 
-Tên ghép từ **E**dit · **Cha**nge · **Pic**ture · **Art**. Sản phẩm dành cho người muốn chỉnh ảnh bằng ngôn ngữ tự nhiên mà không tải ảnh lên cloud, chấp nhận chạy model 6–20 GB trên GPU của mình.
+SAM 3.1 (chọn vật thể), BiRefNet (tách nền), Tạo ảnh từ văn bản (chế độ `T`) và VLM planner là **công cụ hỗ trợ** quanh lõi image-to-image. Tên ghép từ **E**dit · **Cha**nge · **Pic**ture · **Art**. Sản phẩm dành cho người muốn chỉnh ảnh bằng ngôn ngữ tự nhiên mà không tải ảnh lên cloud, chấp nhận chạy model 6–20 GB trên GPU của mình.
 
 ### 2. Nguyên tắc thiết kế
 
@@ -402,13 +402,13 @@ Các thư mục dữ liệu runtime không được Git theo dõi.
 
 ### 1. 产品是什么
 
-Echapic Art 是一款在 Windows 本机运行的 AI 修图工具。编辑器、模型与记录都在你的 PC 上，由三部分组成：
+Echapic Art 是一款在 Windows 本机运行的**私密图像到图像**修图工具。核心服务是编辑你已有的图片：保留主体身份与细节，涂抹区域局部重绘，扩展画幅扩图，并在 CIELAB 中匹配颜色让结果融入原图。编辑器、模型与记录都在你的 PC 上，由三部分组成：
 
 1. **ComfyUI** — 本地推理服务器，加载 Qwen Image 2.1 并执行编辑器构建的图。
 2. **`local_mobile_editor` 自定义节点** — 提供 `/mobile`（别名 `/editor`），并增加 VLM 分析、预测、评估、报告、提示词配方、隐私接口与运行日志。
 3. **PWA** — 一套响应式界面，适用于电脑、Android 和 iOS，可安装到主屏幕。
 
-名称来自 **E**dit · **Cha**nge · **Pic**ture · **Art**。适合希望用自然语言修图、不想把照片上传云端，并接受在自己的 GPU 上运行 6–20 GB 模型的用户。
+SAM 3.1（物体选择）、BiRefNet（抠图）、文字生成图片（`T` 模式）与 VLM 规划是围绕图像到图像核心的**辅助工具**。名称来自 **E**dit · **Cha**nge · **Pic**ture · **Art**。适合希望用自然语言修图、不想把照片上传云端，并接受在自己的 GPU 上运行 6–20 GB 模型的用户。
 
 ### 2. 设计原则
 

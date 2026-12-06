@@ -1500,6 +1500,38 @@ body:has(dialog[open]) .tips-bar { display: none; }
 .server-chip[data-state="online"] .server-dot { background: var(--primary-solid); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-solid) 18%, transparent); }
 .server-chip[data-state="offline"] .server-dot { background: var(--danger); }
 .server-chip[data-state="offline"] { color: var(--danger); border-color: var(--danger); }
+
+/* v1.0.4-beta: Beta label and the remote-access token gate. */
+.beta-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warning, #c9871f) 18%, transparent);
+  color: var(--warning, #a9701a);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.beta-badge:hover { background: color-mix(in srgb, var(--warning, #c9871f) 30%, transparent); }
+.auth-chip { display: inline-flex; }
+.auth-chip.unlocked { color: var(--primary); border-color: var(--primary); }
+.auth-dialog .sheet-body { display: grid; gap: 10px; }
+.auth-dialog #auth-token {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.auth-dialog #auth-token:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
 .stop-run {
   min-height: 44px;
   padding: 8px 14px;

@@ -32,14 +32,14 @@
     "isAccessibleForFree": true,
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "license": "https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/LICENSE",
-    "softwareVersion": "1.0.3",
+    "softwareVersion": "1.0.4-beta",
     "featureList": [
-      "Local image editing on the user's own PC",
+      "Local private image-to-image editing on the user's own PC",
       "Offline editing after setup",
-      "Mask, SAM 3.1 object selection, inpaint and outpainting",
-      "BiRefNet background removal",
-      "Text-to-image with Qwen Image 2.1",
-      "Optional private phone access over Tailscale",
+      "Mask inpaint, outpainting and CIELAB colour matching that keeps the source detail",
+      "SAM 3.1 object selection and BiRefNet background removal as supporting tools",
+      "Text-to-image with Qwen Image 2.1 as a supporting mode",
+      "Optional private phone access over Tailscale with an access token",
       "No cloud image API by default"
     ]
   }
@@ -79,53 +79,59 @@
     section { margin-block: 2.5rem; }
     nav a[aria-current="true"] { font-weight: 700; }
     .note { border-left: 3px solid; padding-left: 1rem; }
+    .badge { display: inline-block; vertical-align: middle; font-size: .55em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #7a4b00; background: #ffce6b; border-radius: .35rem; padding: .15rem .45rem; }
+    .beta-banner { border: 1px solid #d99a00; border-radius: .5rem; padding: .75rem 1rem; background: color-mix(in srgb, #ffce6b 18%, transparent); }
     footer { border-top: 1px solid; padding-top: 1rem; }
   </style>
 </head>
 <body>
   <header>
-    <h1>Echapic Art</h1>
-    <p><strong>Local AI photo editor for Windows.</strong> Version 1.0.3.</p>
+    <h1>Echapic Art <span class="badge">Beta</span></h1>
+    <p><strong>Local, private image-to-image photo editor for Windows.</strong> Version 1.0.4-beta.</p>
     <nav aria-label="Language"><a href="#en">English</a> · <a href="#vi" lang="vi">Tiếng Việt</a> · <a href="#zh" lang="zh">中文</a></nav>
+    <p class="beta-banner"><strong>Beta v1.0.4-beta.</strong> This release makes local, private image-to-image the core service, adds an access-token layer for remote use and a hardware-aware Windows installer. <strong>Testers wanted:</strong> run one real edit and <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/issues">send feedback on GitHub Issues</a>.</p>
   </header>
   <main>
     <section id="en" aria-labelledby="en-title">
-      <h2 id="en-title">Private AI editing on your own GPU</h2>
+      <h2 id="en-title">Private image-to-image editing on your own GPU</h2>
+      <p><strong>Your core service is image-to-image.</strong> Echapic Art edits a photo you already have: keep the subject's identity and fine detail, paint a region to inpaint, expand the frame to outpaint, and match colour in CIELAB so the edit blends into the original. SAM 3.1, BiRefNet, text-to-image and the VLM planner are supporting tools.</p>
       <p><strong>Private by architecture.</strong> Most AI editors ask you to upload a photo to their servers. Echapic Art keeps the model and the image on your PC: no cloud account, no per-image credit, and no third-party image API in the default setup.</p>
       <ul>
         <li><strong>On your PC:</strong> the editor, ComfyUI, Qwen Image 2.1, SAM 3.1 and BiRefNet run locally on a compatible NVIDIA GPU.</li>
         <li><strong>Offline after setup:</strong> the first install and model download need Internet; day-to-day editing does not.</li>
-        <li><strong>Phone access, still local:</strong> the phone sends a request and the selected image to your PC over a private Tailscale link. The PC does the work and stores the result. The model does <em>not</em> run on the phone.</li>
-        <li><strong>Four modes:</strong> Manual, Direct, Automatic and Text-to-Image — one badge, one mental model.</li>
+        <li><strong>Phone access, still local:</strong> the phone sends a request and the selected image to your PC over a private Tailscale link, unlocking with the access token. The PC does the work and stores the result. The model does <em>not</em> run on the phone.</li>
+        <li><strong>Four modes:</strong> Manual, Direct, Automatic and Text-to-Image — one badge, one mental model, with image-to-image in Manual, Direct and Automatic.</li>
       </ul>
       <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">Product guide</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Setup</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Features</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Interface</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Security</a></p>
-      <p class="note"><strong>Remote access warning:</strong> ComfyUI has no login. Use Tailscale Serve only, never Funnel or port forwarding. Anyone who can reach it can read images, submit jobs and run Python through custom nodes.</p>
+      <p class="note"><strong>Remote access:</strong> Echapic Art v1.0.4-beta requires an access token for remote clients and adds rate limits, but ComfyUI core still has no login. Use Tailscale Serve only, never Funnel or port forwarding. Anyone who reaches an uncovered route can read images, submit jobs and run Python through custom nodes.</p>
     </section>
 
     <section id="vi" lang="vi" aria-labelledby="vi-title">
-      <h2 id="vi-title">Trình chỉnh sửa ảnh AI riêng tư trên GPU của bạn</h2>
+      <h2 id="vi-title">Chỉnh sửa image-to-image riêng tư trên GPU của bạn</h2>
+      <p><strong>Dịch vụ cốt lõi là image-to-image.</strong> Echapic Art chỉnh sửa một ảnh bạn đã có: giữ danh tính và chi tiết của chủ thể, tô vùng để inpaint, mở rộng khung để outpaint, và khớp màu trong CIELAB để kết quả hòa vào ảnh gốc. SAM 3.1, BiRefNet, tạo ảnh từ văn bản và VLM planner là công cụ hỗ trợ.</p>
       <p><strong>Riêng tư từ kiến trúc.</strong> Phần lớn trình chỉnh sửa AI bắt bạn tải ảnh lên máy chủ của họ. Echapic Art giữ model và ảnh trên chính máy tính của bạn: không tài khoản cloud, không credit theo lượt, và mặc định không gọi API tạo ảnh của bên thứ ba.</p>
       <ul>
         <li><strong>Trên PC của bạn:</strong> giao diện, ComfyUI, Qwen Image 2.1, SAM 3.1 và BiRefNet chạy cục bộ trên GPU NVIDIA tương thích.</li>
         <li><strong>Ngoại tuyến sau khi cài:</strong> lần cài đặt và tải model đầu tiên cần Internet; chỉnh ảnh hằng ngày thì không.</li>
-        <li><strong>Truy cập từ điện thoại vẫn là cục bộ:</strong> điện thoại gửi yêu cầu và ảnh đã chọn đến PC qua Tailscale riêng. PC xử lý và lưu kết quả. Model <em>không</em> chạy trên điện thoại.</li>
-        <li><strong>Bốn chế độ:</strong> Thủ công, Trực tiếp, Tự động và Tạo từ văn bản — một huy hiệu, một cách hiểu.</li>
+        <li><strong>Truy cập từ điện thoại vẫn là cục bộ:</strong> điện thoại gửi yêu cầu và ảnh đã chọn đến PC qua Tailscale riêng, mở khoá bằng token truy cập. PC xử lý và lưu kết quả. Model <em>không</em> chạy trên điện thoại.</li>
+        <li><strong>Bốn chế độ:</strong> Thủ công, Trực tiếp, Tự động và Tạo từ văn bản — một huy hiệu, một cách hiểu; image-to-image nằm trong Thủ công, Trực tiếp và Tự động.</li>
       </ul>
       <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">Hướng dẫn sản phẩm</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Cài đặt</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Tính năng</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Giao diện</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Bảo mật</a></p>
-      <p class="note"><strong>Cảnh báo truy cập từ xa:</strong> ComfyUI không có đăng nhập. Chỉ dùng Tailscale Serve, không Funnel, không mở cổng. Ai vào được có thể đọc ảnh, gửi job và chạy Python qua custom node.</p>
+      <p class="note"><strong>Truy cập từ xa:</strong> Echapic Art v1.0.4-beta yêu cầu token với client từ xa và thêm rate-limit, nhưng ComfyUI lõi vẫn không có đăng nhập. Chỉ dùng Tailscale Serve, không Funnel, không mở cổng. Ai vào được route ngoài phạm vi có thể đọc ảnh, gửi job và chạy Python qua custom node.</p>
     </section>
 
     <section id="zh" lang="zh" aria-labelledby="zh-title">
-      <h2 id="zh-title">在你自己的 GPU 上私密修图</h2>
+      <h2 id="zh-title">在你自己的 GPU 上私密进行图像到图像修图</h2>
+      <p><strong>核心服务是图像到图像。</strong>Echapic Art 编辑你已有的照片：保留主体身份与细节，涂抹区域局部重绘，扩展画幅扩图，并在 CIELAB 中匹配颜色让结果融入原图。SAM 3.1、BiRefNet、文字生成图片与 VLM 规划是辅助工具。</p>
       <p><strong>架构即隐私。</strong>大多数 AI 修图工具要求把照片上传到服务器。Echapic Art 把模型和图片都留在你的 PC：没有云账号、不按张收费，默认配置也不调用第三方图片 API。</p>
       <ul>
         <li><strong>在你的 PC 上：</strong>编辑器、ComfyUI、Qwen Image 2.1、SAM 3.1 与 BiRefNet 都在兼容的 NVIDIA GPU 上本地运行。</li>
         <li><strong>安装后离线：</strong>首次安装与下载模型需要网络；日常修图不需要。</li>
-        <li><strong>手机访问仍是本地：</strong>手机通过私有 Tailscale 把请求和所选图片发到 PC，PC 处理并保存结果。模型<em>不</em>在手机上运行。</li>
-        <li><strong>四种模式：</strong>手动、直接、自动、文字生成——一个徽标，一种心智模型。</li>
+        <li><strong>手机访问仍是本地：</strong>手机通过私有 Tailscale 把请求和所选图片发到 PC，并用访问令牌解锁。PC 处理并保存结果。模型<em>不</em>在手机上运行。</li>
+        <li><strong>四种模式：</strong>手动、直接、自动、文字生成——一个徽标，一种心智模型；图像到图像位于手动、直接与自动模式。</li>
       </ul>
       <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">产品指南</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">安装</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">功能</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">界面</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">安全</a></p>
-      <p class="note"><strong>远程访问警告：</strong>ComfyUI 没有登录。只用 Tailscale Serve，不要 Funnel 或端口转发。能访问的人可以读取图片、提交任务并通过自定义节点执行 Python。</p>
+      <p class="note"><strong>远程访问：</strong>Echapic Art v1.0.4-beta 要求远程客户端携带访问令牌并增加限流，但 ComfyUI 核心仍没有登录。只用 Tailscale Serve，不要 Funnel 或端口转发。能访问未覆盖路由的人可以读取图片、提交任务并通过自定义节点执行 Python。</p>
     </section>
   </main>
   <footer>

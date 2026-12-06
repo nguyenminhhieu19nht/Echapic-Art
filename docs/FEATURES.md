@@ -1,12 +1,14 @@
 # Features and settings
 
-**Echapic Art v1.0.3.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
+**Echapic Art v1.0.4-beta.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 
 ---
 
 ## English
+
+Echapic Art's core service is local, private **image-to-image** editing: keep the source identity and detail, paint a region to inpaint, expand the frame to outpaint, and match colour in CIELAB so the edit blends in. SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools described further down.
 
 ### 1. Four editing modes
 
@@ -130,9 +132,22 @@ The app reads VRAM from `/system_stats` and applies a tier once. Before a render
 - **Notifications** are local, not server push.
 - **Maximum mode** is slow; use it only for final images.
 
+### 12. Benchmarks (RTX 3050 6 GB)
+
+Measured end-to-end through `/prompt`, warm cache. Reference rows are estimates. Full table and Before/After images: [`../README.md#benchmarks-on-a-real-rtx-3050-6-gb`](../README.md#benchmarks-on-a-real-rtx-3050-6-gb).
+
+| Workload | 6 GB measured | 8–12 GB reference | 16+ GB reference |
+|---|---:|---:|---:|
+| I2I 512 px · Fast / Balanced / Max | 78.5 / 112.2 / 150.9 s | ~45–110 s | ~30–75 s |
+| I2I 768 px · Fast / Balanced / Max | 96.6 / 133.8 / 223.6 s | ~55–160 s | ~40–120 s |
+| Mask inpaint 768 px · Balanced | 148.8 s | ~85–110 s | ~55–75 s |
+| SAM 3.1 / BiRefNet | 9.0 / 4.6 s | ~4–6 / ~2–3 s | ~2–4 / ~1–2 s |
+
 ---
 
 ## Tiếng Việt
+
+Dịch vụ cốt lõi của Echapic Art là **chỉnh sửa image-to-image cục bộ, riêng tư**: giữ danh tính và chi tiết ảnh gốc, tô vùng để inpaint, mở rộng khung để outpaint, và khớp màu trong CIELAB để kết quả hòa vào ảnh. SAM 3.1, BiRefNet, Tạo ảnh từ văn bản và VLM là công cụ hỗ trợ, mô tả bên dưới.
 
 ### 1. Bốn chế độ chỉnh sửa
 
@@ -256,9 +271,22 @@ App đọc VRAM từ `/system_stats`, áp hồ sơ một lần. Trước khi v�
 - **Thông báo** là cục bộ, không phải push server.
 - **Chế độ Tối đa** rất chậm; chỉ dùng cho ảnh cuối.
 
+### 12. Benchmark (RTX 3050 6 GB)
+
+Đo end-to-end qua `/prompt`, cache nóng. Dòng tham chiếu là ước tính. Bảng đầy đủ và ảnh Trước/Sau: [`../README.md#benchmark-thực-tế-trên-rtx-3050-6-gb`](../README.md#benchmark-thực-tế-trên-rtx-3050-6-gb).
+
+| Tác vụ | 6 GB đo được | Tham chiếu 8–12 GB | Tham chiếu 16+ GB |
+|---|---:|---:|---:|
+| I2I 512 px · Fast / Balanced / Max | 78,5 / 112,2 / 150,9 s | ~45–110 s | ~30–75 s |
+| I2I 768 px · Fast / Balanced / Max | 96,6 / 133,8 / 223,6 s | ~55–160 s | ~40–120 s |
+| Mask inpaint 768 px · Balanced | 148,8 s | ~85–110 s | ~55–75 s |
+| SAM 3.1 / BiRefNet | 9,0 / 4,6 s | ~4–6 / ~2–3 s | ~2–4 / ~1–2 s |
+
 ---
 
 ## 中文
+
+Echapic Art 的核心服务是**本机私密图像到图像**编辑：保留原图身份与细节，涂抹区域局部重绘，扩展画幅扩图，并在 CIELAB 中匹配颜色让结果融入原图。SAM 3.1、BiRefNet、文字生成图片与 VLM 是辅助工具，详见下文。
 
 ### 1. 四种编辑模式
 
@@ -381,3 +409,14 @@ App đọc VRAM từ `/system_stats`, áp hồ sơ một lần. Trước khi v�
 - **AI 不保证像素完全一致**；查看前后对比并评估。
 - **通知**是本地通知，不是服务器推送。
 - **最大模式**很慢；只用于最终图片。
+
+### 12. 基准（RTX 3050 6 GB）
+
+通过 `/prompt` 端到端测量，热缓存。参考行为估计值。完整表格与前后对比图：[`../README.md#rtx-3050-6-gb-实测基准`](../README.md#rtx-3050-6-gb-实测基准)。
+
+| 任务 | 6 GB 实测 | 参考 8–12 GB | 参考 16+ GB |
+|---|---:|---:|---:|
+| I2I 512 px · Fast / Balanced / Max | 78.5 / 112.2 / 150.9 s | ~45–110 s | ~30–75 s |
+| I2I 768 px · Fast / Balanced / Max | 96.6 / 133.8 / 223.6 s | ~55–160 s | ~40–120 s |
+| 遮罩局部重绘 768 px · Balanced | 148.8 s | ~85–110 s | ~55–75 s |
+| SAM 3.1 / BiRefNet | 9.0 / 4.6 s | ~4–6 / ~2–3 s | ~2–4 / ~1–2 s |

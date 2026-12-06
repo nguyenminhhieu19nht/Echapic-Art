@@ -4,6 +4,61 @@ All notable changes to Echapic Art. Newest first. Each release is written **Engl
 
 ---
 
+## v1.0.4-beta — 2026-12-07
+
+### English
+
+**Endpoint authentication, image-to-image focus, a hardware-aware installer and real benchmarks. Beta; outside testers wanted.**
+
+- **Access token for remote access.** A new guard (`security.py`) protects `/mobile/*` and the ComfyUI routes the editor uses (`/prompt`, `/history`, `/queue`, `/upload/*`, `/view`, `/interrupt`, `/ws`). Loopback is exempt by default (`LCIM_AUTH_ALLOW_LOCALHOST=0` to require it). The token comes from `LCIM_AUTH_TOKEN` or the generated `data/auth-token.txt` and is printed once on startup. Remote clients use `Authorization: Bearer`, `X-LCIM-Token` or `?token=`, and the browser opens `.../mobile#token=<token>` once, then keeps the token and shows an **Unlock** dialog. Per-client rate limits (12/30/240 per minute), a 5-minute brute-force lock, `Origin`/`Host` checks, payload limits and `data/audit.log` are included.
+- **Hardware-aware Windows installer.** `Setup-Echapic-Art.bat` runs `Install-Echapic-Art.ps1`, which detects GPU/VRAM/RAM and writes `editor-config.json`. If the runtime already has `data/auth-token.txt`, the installer reuses that token so the config matches the running server. Windows is the tested path; the macOS/Linux `launcher.py`/`install.sh` are syntax-checked only.
+- **Image-to-Image is the core service.** README, the landing page, `PRODUCT.md`, `FEATURES.md` and the custom-node README now present local, private image-to-image editing (mask inpaint, outpainting, CIELAB colour match) as the main service. SAM 3.1, BiRefNet, Text-to-Image (`T`) and the VLM are supporting tools.
+- **Measured benchmarks on RTX 3050 6 GB.** Image-to-image 512 px 78.5/112.2/150.9 s and 768 px 96.6/133.8/223.6 s (fast/balanced/max), mask inpaint 768 px 148.8 s, SAM 9.0 s, BiRefNet 4.6 s, with Before/After images. 1024 px max and the 8–12 GB / 16+ GB columns are marked as estimates.
+- **ComfyUI compatibility check.** `test-comfy-compat.py` (26 pass / 1 warn / 0 fail) and `scripts/verify-workflow.ps1` confirm `QwenImageDiffsynthControlnet` is still `KNOWN_BROKEN` on ComfyUI 0.45.0.
+
+**Technical audit and limits**
+
+- ControlNet Canny stays locked (`controlnet_ready: false`); the app keeps the `VAEEncode` + low denoise + prompt fallback.
+- No PuLID/InstantID for Qwen Image 2.1; identity stays prompt/reference based.
+- The token guards the HTTP API, not the tailnet; ComfyUI core still has no login and uncovered routes remain unauthenticated.
+- CI workflow still skipped (the GitHub token lacks the `workflow` scope).
+
+### Tiếng Việt
+
+**Xác thực endpoint, trọng tâm image-to-image, bộ cài dò phần cứng và benchmark thực tế. Bản Beta; mời tester bên ngoài.**
+
+- **Token truy cập khi truy cập từ xa.** Lớp bảo vệ mới (`security.py`) che `/mobile/*` và các route ComfyUI mà editor dùng (`/prompt`, `/history`, `/queue`, `/upload/*`, `/view`, `/interrupt`, `/ws`). Loopback được miễn mặc định (`LCIM_AUTH_ALLOW_LOCALHOST=0` để bắt buộc). Token lấy từ `LCIM_AUTH_TOKEN` hoặc `data/auth-token.txt` sinh tự động, in một lần lúc khởi động. Client từ xa dùng `Authorization: Bearer`, `X-LCIM-Token` hoặc `?token=`; trình duyệt mở `.../mobile#token=<token>` một lần rồi giữ token và hiện hộp thoại **Mở khoá**. Có rate-limit theo client (12/30/240 mỗi phút), khoá chống dò 5 phút, kiểm tra `Origin`/`Host`, giới hạn payload và `data/audit.log`.
+- **Bộ cài Windows dò phần cứng.** `Setup-Echapic-Art.bat` chạy `Install-Echapic-Art.ps1`, dò GPU/VRAM/RAM và ghi `editor-config.json`. Nếu runtime đã có `data/auth-token.txt`, bộ cài tái sử dụng token đó để cấu hình khớp server đang chạy. Windows là đường đã kiểm chứng; `launcher.py`/`install.sh` cho macOS/Linux mới kiểm tra cú pháp.
+- **Image-to-Image là dịch vụ cốt lõi.** README, trang giới thiệu, `PRODUCT.md`, `FEATURES.md` và README custom node nay đặt chỉnh sửa image-to-image cục bộ, riêng tư (mask inpaint, outpaint, khớp màu CIELAB) làm dịch vụ chính. SAM 3.1, BiRefNet, Tạo ảnh từ văn bản (`T`) và VLM là công cụ hỗ trợ.
+- **Benchmark thực tế trên RTX 3050 6 GB.** Image-to-image 512 px 78,5/112,2/150,9 s và 768 px 96,6/133,8/223,6 s (fast/balanced/max), mask inpaint 768 px 148,8 s, SAM 9,0 s, BiRefNet 4,6 s, kèm ảnh Trước/Sau. 1024 px max và cột 8–12 GB / 16+ GB ghi rõ là ước tính.
+- **Kiểm tra tương thích ComfyUI.** `test-comfy-compat.py` (26 pass / 1 warn / 0 fail) và `scripts/verify-workflow.ps1` xác nhận `QwenImageDiffsynthControlnet` vẫn `KNOWN_BROKEN` trên ComfyUI 0.45.0.
+
+**Audit kỹ thuật và giới hạn**
+
+- ControlNet Canny vẫn khóa (`controlnet_ready: false`); app giữ fallback `VAEEncode` + denoise thấp + prompt.
+- Không có PuLID/InstantID cho Qwen Image 2.1; giữ chủ thể bằng prompt/ảnh tham chiếu.
+- Token bảo vệ HTTP API, không bảo vệ tailnet; ComfyUI lõi vẫn không có đăng nhập và route ngoài phạm vi chưa xác thực.
+- Vẫn bỏ qua CI (token GitHub thiếu scope `workflow`).
+
+### 中文
+
+**端点认证、图像到图像重心、硬件感知安装器与实测基准。Beta 版；招募外部测试者。**
+
+- **远程访问令牌。** 新增防护（`security.py`）保护 `/mobile/*` 及编辑器使用的 ComfyUI 路由（`/prompt`、`/history`、`/queue`、`/upload/*`、`/view`、`/interrupt`、`/ws`）。回环默认免令牌（`LCIM_AUTH_ALLOW_LOCALHOST=0` 可强制）。令牌来自 `LCIM_AUTH_TOKEN` 或自动生成的 `data/auth-token.txt`，启动时打印一次。远程客户端使用 `Authorization: Bearer`、`X-LCIM-Token` 或 `?token=`；浏览器打开一次 `.../mobile#token=<token>` 后保存令牌并显示**解锁**对话框。包含按客户端限流（12/30/240 每分钟）、5 分钟防爆破锁定、`Origin`/`Host` 校验、载荷限制与 `data/audit.log`。
+- **硬件感知 Windows 安装器。** `Setup-Echapic-Art.bat` 运行 `Install-Echapic-Art.ps1`，检测 GPU/显存/内存并写入 `editor-config.json`。若运行时已有 `data/auth-token.txt`，安装器复用它使配置与服务器一致。Windows 为实测路径；macOS/Linux 的 `launcher.py`/`install.sh` 仅做语法检查。
+- **图像到图像是核心服务。** README、落地页、`PRODUCT.md`、`FEATURES.md` 与自定义节点 README 现以本机私密图像到图像（遮罩重绘、扩图、CIELAB 配色）为主服务。SAM 3.1、BiRefNet、文字生成（`T`）与 VLM 为辅助工具。
+- **RTX 3050 6 GB 实测基准。** 图像到图像 512 px 78.5/112.2/150.9 s、768 px 96.6/133.8/223.6 s（fast/balanced/max），遮罩局部重绘 768 px 148.8 s，SAM 9.0 s，BiRefNet 4.6 s，附前后对比图。1024 px max 与 8–12 GB / 16+ GB 列标注为估计值。
+- **ComfyUI 兼容检查。** `test-comfy-compat.py`（26 pass / 1 warn / 0 fail）与 `scripts/verify-workflow.ps1` 确认 `QwenImageDiffsynthControlnet` 在 ComfyUI 0.45.0 仍为 `KNOWN_BROKEN`。
+
+**技术审计与限制**
+
+- ControlNet Canny 仍锁定（`controlnet_ready: false`）；应用保留 `VAEEncode` + 低 denoise + 提示词回退。
+- Qwen Image 2.1 没有 PuLID/InstantID；用提示词/参考图保持一致性。
+- 令牌保护 HTTP API，不保护 tailnet；ComfyUI 核心仍没有登录，未覆盖路由仍未认证。
+- 仍跳过 CI（GitHub token 缺少 `workflow` scope）。
+
+---
+
 ## v1.0.3 — 2026-12-06
 
 ### English
