@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Echapic Art — Local AI photo editor for Windows</title>
   <meta name="description" content="Echapic Art is a private local AI photo editor for Windows. ComfyUI + Qwen Image 2.1 run on your own PC, editing works offline after setup, and an optional phone connection only sends requests to your PC.">
-  <meta name="keywords" content="local AI photo editor, private image editor, offline image editing, ComfyUI, Qwen Image, no cloud photo editor, self-hosted AI editor, Windows photo editor, Vietnamese">
+  <meta name="keywords" content="local AI photo editor, private image editor, offline image editing, ComfyUI, Qwen Image, SAM 3.1, BiRefNet, no cloud photo editor, self-hosted AI editor, Windows photo editor">
   <link rel="canonical" href="https://nguyenminhhieu19nht.github.io/Echapic-Art/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="vi_VN">
+  <meta property="og:locale:alternate" content="zh_CN">
   <meta property="og:url" content="https://nguyenminhhieu19nht.github.io/Echapic-Art/">
   <meta property="og:image" content="https://nguyenminhhieu19nht.github.io/Echapic-Art/screenshots/main-desktop.png">
   <meta property="og:image:alt" content="Echapic Art editor on a desktop browser">
@@ -31,10 +32,13 @@
     "isAccessibleForFree": true,
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "license": "https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/LICENSE",
+    "softwareVersion": "1.0.3",
     "featureList": [
       "Local image editing on the user's own PC",
       "Offline editing after setup",
-      "Mask, inpaint and outpainting",
+      "Mask, SAM 3.1 object selection, inpaint and outpainting",
+      "BiRefNet background removal",
+      "Text-to-image with Qwen Image 2.1",
       "Optional private phone access over Tailscale",
       "No cloud image API by default"
     ]
@@ -59,48 +63,74 @@
         "@type": "Question",
         "name": "Does the AI run on the phone?",
         "acceptedAnswer": { "@type": "Answer", "text": "No. The phone only sends the request to the PC. The PC runs Qwen Image 2.1 and ComfyUI, then returns the result and keeps it locally." }
+      },
+      {
+        "@type": "Question",
+        "name": "Is remote access safe?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Use Tailscale Serve inside your tailnet only. ComfyUI has no login, so anyone who can reach it can run jobs and custom-node Python. Never use Funnel, port forwarding or --listen 0.0.0.0. Restrict access with tailnet ACLs and turn Serve off when finished." }
       }
     ]
   }
   </script>
   <style>
     :root { color-scheme: light dark; font: 1rem/1.6 system-ui, sans-serif; }
-    body { margin: 0 auto; max-width: 46rem; padding: 1.5rem; }
-    h1, h2 { line-height: 1.2; }
+    body { margin: 0 auto; max-width: 48rem; padding: 1.5rem; }
+    h1, h2, h3 { line-height: 1.2; }
     section { margin-block: 2.5rem; }
+    nav a[aria-current="true"] { font-weight: 700; }
+    .note { border-left: 3px solid; padding-left: 1rem; }
     footer { border-top: 1px solid; padding-top: 1rem; }
   </style>
 </head>
 <body>
   <header>
     <h1>Echapic Art</h1>
-    <nav aria-label="Language"><a href="#en">English</a> · <a href="#vi" lang="vi">Tiếng Việt</a></nav>
+    <p><strong>Local AI photo editor for Windows.</strong> Version 1.0.3.</p>
+    <nav aria-label="Language"><a href="#en">English</a> · <a href="#vi" lang="vi">Tiếng Việt</a> · <a href="#zh" lang="zh">中文</a></nav>
   </header>
   <main>
     <section id="en" aria-labelledby="en-title">
-      <h2 id="en-title">Local AI photo editor for Windows</h2>
+      <h2 id="en-title">Private AI editing on your own GPU</h2>
       <p><strong>Private by architecture.</strong> Most AI editors ask you to upload a photo to their servers. Echapic Art keeps the model and the image on your PC: no cloud account, no per-image credit, and no third-party image API in the default setup.</p>
       <ul>
-        <li><strong>On your PC:</strong> the editor, ComfyUI and Qwen Image 2.1 run locally on a compatible NVIDIA GPU.</li>
+        <li><strong>On your PC:</strong> the editor, ComfyUI, Qwen Image 2.1, SAM 3.1 and BiRefNet run locally on a compatible NVIDIA GPU.</li>
         <li><strong>Offline after setup:</strong> the first install and model download need Internet; day-to-day editing does not.</li>
         <li><strong>Phone access, still local:</strong> the phone sends a request and the selected image to your PC over a private Tailscale link. The PC does the work and stores the result. The model does <em>not</em> run on the phone.</li>
+        <li><strong>Four modes:</strong> Manual, Direct, Automatic and Text-to-Image — one badge, one mental model.</li>
       </ul>
-      <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Setup guide</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Features</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Interface tour</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Security</a></p>
+      <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">Product guide</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Setup</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Features</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Interface</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Security</a></p>
+      <p class="note"><strong>Remote access warning:</strong> ComfyUI has no login. Use Tailscale Serve only, never Funnel or port forwarding. Anyone who can reach it can read images, submit jobs and run Python through custom nodes.</p>
     </section>
+
     <section id="vi" lang="vi" aria-labelledby="vi-title">
-      <h2 id="vi-title">Trình chỉnh sửa ảnh AI riêng tư, chạy cục bộ trên Windows</h2>
+      <h2 id="vi-title">Trình chỉnh sửa ảnh AI riêng tư trên GPU của bạn</h2>
       <p><strong>Riêng tư từ kiến trúc.</strong> Phần lớn trình chỉnh sửa AI bắt bạn tải ảnh lên máy chủ của họ. Echapic Art giữ model và ảnh trên chính máy tính của bạn: không tài khoản cloud, không credit theo lượt, và mặc định không gọi API tạo ảnh của bên thứ ba.</p>
       <ul>
-        <li><strong>Trên PC của bạn:</strong> giao diện, ComfyUI và Qwen Image 2.1 chạy cục bộ trên GPU NVIDIA tương thích.</li>
+        <li><strong>Trên PC của bạn:</strong> giao diện, ComfyUI, Qwen Image 2.1, SAM 3.1 và BiRefNet chạy cục bộ trên GPU NVIDIA tương thích.</li>
         <li><strong>Ngoại tuyến sau khi cài:</strong> lần cài đặt và tải model đầu tiên cần Internet; chỉnh ảnh hằng ngày thì không.</li>
         <li><strong>Truy cập từ điện thoại vẫn là cục bộ:</strong> điện thoại gửi yêu cầu và ảnh đã chọn đến PC qua Tailscale riêng. PC xử lý và lưu kết quả. Model <em>không</em> chạy trên điện thoại.</li>
+        <li><strong>Bốn chế độ:</strong> Thủ công, Trực tiếp, Tự động và Tạo từ văn bản — một huy hiệu, một cách hiểu.</li>
       </ul>
-      <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Hướng dẫn cài đặt</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Tính năng</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Giới thiệu giao diện</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Bảo mật</a></p>
+      <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">Hướng dẫn sản phẩm</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">Cài đặt</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">Tính năng</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">Giao diện</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">Bảo mật</a></p>
+      <p class="note"><strong>Cảnh báo truy cập từ xa:</strong> ComfyUI không có đăng nhập. Chỉ dùng Tailscale Serve, không Funnel, không mở cổng. Ai vào được có thể đọc ảnh, gửi job và chạy Python qua custom node.</p>
+    </section>
+
+    <section id="zh" lang="zh" aria-labelledby="zh-title">
+      <h2 id="zh-title">在你自己的 GPU 上私密修图</h2>
+      <p><strong>架构即隐私。</strong>大多数 AI 修图工具要求把照片上传到服务器。Echapic Art 把模型和图片都留在你的 PC：没有云账号、不按张收费，默认配置也不调用第三方图片 API。</p>
+      <ul>
+        <li><strong>在你的 PC 上：</strong>编辑器、ComfyUI、Qwen Image 2.1、SAM 3.1 与 BiRefNet 都在兼容的 NVIDIA GPU 上本地运行。</li>
+        <li><strong>安装后离线：</strong>首次安装与下载模型需要网络；日常修图不需要。</li>
+        <li><strong>手机访问仍是本地：</strong>手机通过私有 Tailscale 把请求和所选图片发到 PC，PC 处理并保存结果。模型<em>不</em>在手机上运行。</li>
+        <li><strong>四种模式：</strong>手动、直接、自动、文字生成——一个徽标，一种心智模型。</li>
+      </ul>
+      <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/PRODUCT.md">产品指南</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/SETUP.md">安装</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/FEATURES.md">功能</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/docs/UI.md">界面</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/blob/main/SECURITY.md">安全</a></p>
+      <p class="note"><strong>远程访问警告：</strong>ComfyUI 没有登录。只用 Tailscale Serve，不要 Funnel 或端口转发。能访问的人可以读取图片、提交任务并通过自定义节点执行 Python。</p>
     </section>
   </main>
   <footer>
-    <p>This is a documentation page, not the editor. <span lang="vi">Đây là trang giới thiệu, không phải ứng dụng chỉnh ảnh.</span></p>
-    <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art">GitHub repository / Kho mã</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/releases">Releases / Bản phát hành</a></p>
+    <p>This is a documentation page, not the editor. <span lang="vi">Đây là trang giới thiệu, không phải ứng dụng chỉnh ảnh.</span> <span lang="zh">这是介绍页，不是编辑器本身。</span></p>
+    <p><a href="https://github.com/nguyenminhhieu19nht/Echapic-Art">GitHub repository</a> · <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/releases">Releases</a></p>
   </footer>
 </body>
 </html>

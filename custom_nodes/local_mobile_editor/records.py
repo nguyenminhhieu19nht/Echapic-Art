@@ -153,6 +153,31 @@ class BoundedRecords:
     def put(self, entry):
         return self.update(entry["id"], lambda _: entry)
 
+    def clear(self):
+        """Drop every record and rewrite an empty file with a fresh header."""
+        with self._lock:
+            self._load()
+            self._entries = OrderedDict()
+            self._dropped = 0
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temp = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=self.path.parent, prefix=self.path.name + ".",
+                                                 suffix=".tmp", delete=False) as file:
+                    temp = Path(file.name)
+                    file.write(self._header(0, 0))
+                    file.flush()
+                    os.fsync(file.fileno())
+                os.replace(temp, self.path)
+            except OSError:
+                logging.warning("LCIM could not clear %s", self.path.name)
+            finally:
+                if temp is not None:
+                    try:
+                        temp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
     def update(self, record_id, change):
         with self._lock:
             self._load()

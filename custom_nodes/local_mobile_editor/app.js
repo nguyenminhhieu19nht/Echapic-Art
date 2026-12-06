@@ -8,9 +8,12 @@ const MODEL_SLOTS = 16;
 const MAX_SEQUENCE_JOBS = 5;
 const clientId = sessionStorage.getItem("qwen-editor-client-v2") || crypto.randomUUID();
 sessionStorage.setItem("qwen-editor-client-v2", clientId);
+// Headless end-to-end tests drive the same UI; ?e2e=1 skips the human
+// confirmation sheets so a synthetic click can change a setting.
+const E2E = new URLSearchParams(location.search).has("e2e");
 
 const DEFAULT_SETTINGS = {
-    language: "vi", theme: "light", themeId: "qwen", customTheme: null, avatar: "",
+    language: "en", theme: "light", themeId: "qwen", customTheme: null, avatar: "",
     resolution: 768, speed: "balanced", quality: true, exportFormat: "png", exportQuality: 92, showCost: true,
     vlm: true, vlmRoles: true, thinking: true, translate: true, preset: "balanced", forecast: true,
     approve: false, vibrate: true, compact: false,
@@ -18,16 +21,93 @@ const DEFAULT_SETTINGS = {
     outpaint: "auto", denoise: 70, tips: true,
     background: true, notify: false, learn: false, autoReview: false,
     editMode: "manual", habits: {},
+    // v1.0.3
+    colorLock: true, chromaBlend: "off", maskDraft: true, vramHandshake: true,
+    controlnet: true, controlStrength: 0.55, autoDeleteInputs: false, autoCleanTemp: true,
+    noPromptLog: false, offlineMode: false, networkLog: true, hardwareTier: "auto",
+    tierApplied: false, recipeScore: 80, confirmChanges: true,
+    // App background: the image/GIF itself lives in IndexedDB, not localStorage.
+    appBg: false, bgOpacity: 55, bgBlur: 6, bgDim: 35, bgFit: "cover", bgPosition: "center", bgScroll: false,
+    bgX: 0, bgY: 0, bgZoom: 100,
+};
+
+// Settings that change privacy, GPU cost or behaviour ask for confirmation,
+// with the reason written out instead of a bare checkbox flip.
+const CONFIRM_SETTINGS = {
+    vlm: {
+        title: "Bật/tắt phân tích VLM",
+        body: "Tắt VLM: Qwen chỉ nhận prompt của bạn, không có analyst/planner/critic. Bật: phân tích kỹ hơn nhưng chiếm GPU và chậm hơn trên máy 6 GB.",
+        detail: "Dự đoán kết quả (forecast) vẫn chạy độc lập nếu bạn bật riêng.",
+    },
+    forecast: {
+        title: "Bật/tắt dự đoán trước khi chạy",
+        body: "Dự đoán gọi VLM mỗi khi bạn ngừng chỉnh 1,6 giây, nên tốn GPU. Tắt nếu máy đang nóng hoặc bạn cần chạy nhanh.",
+        detail: "Đây chỉ là dự đoán, không thay đổi ảnh.",
+    },
+    approve: {
+        title: "Dừng để duyệt trước khi vẽ",
+        body: "Khi bật, app chạy VLM trước rồi dừng cho bạn sửa prompt cuối. Tốn thêm 1 lượt VLM và bạn phải bấm thêm một lần.",
+        detail: "Phù hợp khi ảnh quan trọng; tắt khi cần chạy nhanh.",
+    },
+    autoReview: {
+        title: "Tự đánh giá sau khi vẽ",
+        body: "Mỗi ảnh xong sẽ chạy thêm 3 lượt VLM (khoảng 20–30 giây) để chấm lỗi. Trên 6 GB, việc này chiếm GPU ngay sau render.",
+        detail: "Bạn luôn có thể bấm “Đánh giá ảnh” thủ công.",
+    },
+    learn: {
+        title: "Nhớ lựa chọn lặp lại",
+        body: "App lưu 5 lựa chọn gần nhất cho một số thiết lập và tự áp dụng khi 3 lần cuối trùng nhau. Dữ liệu chỉ nằm trong trình duyệt này.",
+        detail: "Không gửi đi đâu; xóa được ở mục Dữ liệu.",
+    },
+    notify: {
+        title: "Thông báo khi xong",
+        body: "Cần quyền thông báo của trình duyệt. Thông báo chỉ hiện khi tab đang ẩn; không phải push từ server.",
+        detail: "Bạn có thể thu hồi quyền trong cài đặt trang.",
+    },
+    background: {
+        title: "Nhớ lượt đang chạy",
+        body: "Lưu prompt_id vào localStorage để đối chiếu /history khi mở lại. Không lưu ảnh hay prompt nếu bạn bật chế độ không ghi prompt.",
+        detail: "Hữu ích khi điện thoại bị đóng tab giữa lượt chạy.",
+    },
+};
+
+const CONFIRM_SETTINGS_EN = {
+    vlm: { title: "Turn VLM analysis on or off",
+        body: "Off: Qwen only gets your prompt, with no analyst/planner/critic. On: deeper analysis, but it uses the GPU and is slower on a 6 GB card.",
+        detail: "The forecast stays independent if you enable it separately." },
+    forecast: { title: "Turn the preflight forecast on or off",
+        body: "The forecast calls the VLM 1.6 s after you stop editing, so it costs GPU. Turn it off on a hot machine or when you need speed.",
+        detail: "It is only a prediction and never changes the image." },
+    approve: { title: "Stop for approval before drawing",
+        body: "The VLM runs first, then the app waits while you edit the final prompt. It costs one extra VLM pass and one extra tap.",
+        detail: "Use it for important images; turn it off for speed." },
+    autoReview: { title: "Review finished images automatically",
+        body: "Every finished image adds three VLM passes (about 20–30 s) to score defects, using the GPU right after a render.",
+        detail: "You can always tap Check quality yourself." },
+    learn: { title: "Remember repeated choices",
+        body: "The app keeps the last five values for a few settings and reuses one when the last three match. Stored only in this browser.",
+        detail: "Nothing is uploaded; clear it under Data." },
+    notify: { title: "Notify when a render finishes",
+        body: "Needs browser notification permission. Notifications only appear while this tab is hidden; this is not server push.",
+        detail: "You can revoke the permission in site settings." },
+    background: { title: "Remember running jobs",
+        body: "Saves the prompt_id in localStorage to check /history when the app reopens. No image or prompt is stored when prompt logging is off.",
+        detail: "Useful when the phone closes the tab mid-run." },
 };
 
 function loadSettings() {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { saved = {}; }
     const settings = { ...DEFAULT_SETTINGS, ...saved };
-    if (!saved.language) settings.language = localStorage.getItem("qwen-editor-language") === "en" ? "en" : "vi";
+    if (!saved.language) {
+        const stored = localStorage.getItem("qwen-editor-language");
+        settings.language = stored === "vi" || stored === "zh" ? stored : "en";
+    }
     if (!saved.theme) settings.theme = localStorage.getItem("qwen-editor-theme") === "dark" ? "dark" : "light";
     if (!saved.speed) settings.speed = saved.quality === false ? "fast" : "balanced";
     if (!saved.themeId) settings.themeId = "qwen";
+    // v1.0.3 renamed the fourth mode from "create" to "text" (badge T).
+    if (settings.editMode === "create") settings.editMode = "text";
     return settings;
 }
 
@@ -145,6 +225,132 @@ function applyTheme() {
     if (current) current.textContent = `${themeName()} · ${settings.theme === "dark" ? text("bản tối", "dark") : text("bản sáng", "light")}`;
     applyManifest();
 }
+
+/* ---------- App background (image or GIF) ----------
+   The file itself is kept as a Blob in IndexedDB so a GIF or a large photo does
+   not hit the ~5 MB localStorage limit. Only the display flags live in settings. */
+const APP_BG_DB = "qwen-editor-app-bg-v1";
+const APP_BG_STORE = "background";
+let appBgDbPromise = null;
+let appBgUrl = null;
+function appBgDB() {
+    if (!appBgDbPromise) {
+        appBgDbPromise = new Promise((resolve, reject) => {
+            if (typeof indexedDB === "undefined") { reject(new Error("indexedDB unavailable")); return; }
+            const request = indexedDB.open(APP_BG_DB, 1);
+            request.onupgradeneeded = () => {
+                if (!request.result.objectStoreNames.contains(APP_BG_STORE)) request.result.createObjectStore(APP_BG_STORE);
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+    return appBgDbPromise;
+}
+async function loadAppBgBlob() {
+    const db = await appBgDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(APP_BG_STORE, "readonly");
+        const request = tx.objectStore(APP_BG_STORE).get("current");
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+    });
+}
+async function saveAppBgBlob(blob) {
+    const db = await appBgDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(APP_BG_STORE, "readwrite");
+        tx.objectStore(APP_BG_STORE).put(blob, "current");
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
+async function deleteAppBgBlob() {
+    const db = await appBgDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(APP_BG_STORE, "readwrite");
+        tx.objectStore(APP_BG_STORE).delete("current");
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
+const BG_FIT = {
+    cover: ["cover", "no-repeat"],
+    contain: ["contain", "no-repeat"],
+    stretch: ["100% 100%", "no-repeat"],
+    tile: ["auto", "repeat"],
+};
+const BG_POSITION = {
+    center: "center",
+    top: "center top",
+    bottom: "center bottom",
+    left: "left center",
+    right: "right center",
+};
+function applyAppBackground() {
+    const root = document.documentElement;
+    const [size, repeat] = BG_FIT[settings.bgFit] || BG_FIT.cover;
+    const active = Boolean(settings.appBg && appBgUrl);
+    root.style.setProperty("--app-bg-image", appBgUrl ? `url("${appBgUrl}")` : "none");
+    root.style.setProperty("--app-bg-opacity", String((Number(settings.bgOpacity) || 0) / 100));
+    root.style.setProperty("--app-bg-blur", `${Number(settings.bgBlur) || 0}px`);
+    root.style.setProperty("--app-bg-dim", String((Number(settings.bgDim) || 0) / 100));
+    root.style.setProperty("--app-bg-size", size);
+    root.style.setProperty("--app-bg-repeat", repeat);
+    root.style.setProperty("--app-bg-position", BG_POSITION[settings.bgPosition] || "center");
+    root.style.setProperty("--app-bg-x", `${Number(settings.bgX) || 0}%`);
+    root.style.setProperty("--app-bg-y", `${Number(settings.bgY) || 0}%`);
+    root.style.setProperty("--app-bg-zoom", String((Number(settings.bgZoom) || 100) / 100));
+    document.body.classList.toggle("has-app-bg", active);
+    document.body.classList.toggle("app-bg-scroll", active && Boolean(settings.bgScroll));
+    const preview = $("#bg-preview");
+    if (preview) {
+        preview.hidden = !appBgUrl;
+        preview.style.backgroundImage = appBgUrl ? `url("${appBgUrl}")` : "";
+    }
+}
+async function loadAppBackground() {
+    try {
+        const blob = await loadAppBgBlob();
+        if (blob) {
+            if (appBgUrl) URL.revokeObjectURL(appBgUrl);
+            appBgUrl = URL.createObjectURL(blob);
+        }
+    } catch { }
+    applyAppBackground();
+}
+async function chooseAppBackground(file) {
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) {
+        toast(text("Tệp nền quá lớn (tối đa 12 MB).", "Background file is too large (12 MB max)."));
+        return;
+    }
+    try {
+        await saveAppBgBlob(file);
+        if (appBgUrl) URL.revokeObjectURL(appBgUrl);
+        appBgUrl = URL.createObjectURL(file);
+        settings.appBg = true;
+        saveSettings();
+        applyAppBackground();
+        renderSettings();
+        toast(text("Đã đặt hình nền ứng dụng.", "App background updated."));
+    } catch (error) {
+        toast(text(`Không lưu được hình nền: ${error.message}`, `Could not save the background: ${error.message}`));
+    }
+}
+async function removeAppBackground() {
+    try {
+        await deleteAppBgBlob();
+        if (appBgUrl) { URL.revokeObjectURL(appBgUrl); appBgUrl = null; }
+        settings.appBg = false;
+        saveSettings();
+        applyAppBackground();
+        renderSettings();
+        toast(text("Đã xóa hình nền.", "App background removed."));
+    } catch (error) {
+        toast(text(`Không xóa được hình nền: ${error.message}`, `Could not remove the background: ${error.message}`));
+    }
+}
 function themeJson(theme = themeById(settings.themeId)) {
     return JSON.stringify({ name: theme.name, light: theme.light, dark: theme.dark }, null, 2);
 }
@@ -168,7 +374,11 @@ function parseThemeJson(raw) {
 let settings = loadSettings();
 let language = settings.language;
 let theme = settings.theme;
-const text = (vi, en) => language === "en" ? en : vi;
+// Chinese reuses the English source strings as keys, so every new string falls
+// back to English instead of breaking. The dictionary lives in zh.js.
+const ZH = (typeof window !== "undefined" && window.ECL_ZH) || {};
+const zhText = (en) => ZH[en] || en;
+const text = (vi, en) => language === "zh" ? zhText(en) : language === "en" ? en : vi;
 
 function saveSettings() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -360,6 +570,15 @@ async function copyThemeJson() {
 
 /* ---------- Feature explanations ---------- */
 const FEATURE_INFO = {
+    editmode: {
+        group: "start",
+        title: { vi: "Bốn chế độ chỉnh sửa", en: "Four editing modes" },
+        summary: { vi: "M / D / A / T — chọn cách tab này làm việc.", en: "M / D / A / T — choose how this tab works." },
+        body: {
+            vi: `<h3>Chọn ở đâu?</h3><p>Mở huy hiệu <strong>M / D / A / T</strong> phía trên form. Mỗi tab giữ chế độ riêng; tab mới lấy mặc định từ Cài đặt.</p><ul><li><strong>M — Thủ công:</strong> mask, SAM, khung hình, nền, dự đoán, VLM và duyệt. Kiểm soát cao nhất.</li><li><strong>D — Trực tiếp:</strong> chỉ gửi ảnh, prompt và thiết lập; bỏ qua VLM, dự đoán và duyệt.</li><li><strong>A — Tự động:</strong> VLM chọn denoise, độ phân giải, tốc độ, khóa và preset, rồi giải thích.</li><li><strong>T — Tạo ảnh từ văn bản:</strong> ẩn ảnh gốc và mask, hiện ô mô tả và tỷ lệ khung. Qwen vẽ bản nháp bằng <code>LcimEmptyQwenLatent</code>; sau đó app chuyển sang Thủ công để bạn tinh chỉnh.</li></ul><h3>Khi nào dùng T?</h3><p>Khi chưa có ảnh gốc, hoặc muốn tạo nền/khung mới rồi mới tô mask. Ảnh nháp được đưa vào tab như ảnh gốc, không cần tải thêm model.</p><div class="info-tip">T dùng chính Qwen Image đã cài. 512 px đã kiểm chứng; 768 px chậm hơn trên card 6 GB.</div>`,
+            en: `<h3>Where to choose</h3><p>Open the <strong>M / D / A / T</strong> badge above the form. Each tab keeps its own mode; new tabs take the default from Settings.</p><ul><li><strong>M — Manual:</strong> mask, SAM, framing, background, forecast, VLM and approval. Maximum control.</li><li><strong>D — Direct:</strong> send only the image, prompt and settings; skip VLM, forecast and approval.</li><li><strong>A — Automatic:</strong> the VLM picks denoise, resolution, speed, locks and preset, then explains why.</li><li><strong>T — Text-to-Image:</strong> hide the source and mask cards, show a description and aspect ratio. Qwen draws a draft with <code>LcimEmptyQwenLatent</code>, then the app switches to Manual for refinement.</li></ul><h3>When to use T</h3><p>When you have no source photo, or you want a new scene/canvas before masking. The draft becomes the tab's source image and needs no extra model.</p><div class="info-tip">T reuses the installed Qwen Image model. 512 px is verified; 768 px is slower on a 6 GB card.</div>`,
+        },
+    },
     source: {
         group: "start",
         title: { vi: "Ảnh gốc và ảnh tham chiếu", en: "Source and reference images" },
@@ -405,10 +624,18 @@ const FEATURE_INFO = {
             en: `<h3>What it does</h3><p>The mask is the only area allowed to change; everything else is preserved. The app sends a white-on-black mask to ComfyUI.</p><h3>How to use it</h3><ol><li>Open <strong>Tools</strong> → Brush.</li><li>Paint the object or area you want to change. Zoom in for precision.</li><li>Describe the change in the main prompt.</li><li>Turn on <strong>Protect painted area</strong> to keep that area and edit only the rest.</li></ol><p>Use a mask for small details; skip it when you want to recompose the whole image.</p><div class="info-tip">Paint slightly inside the broken area and leave a few pixels of border so the model can blend the edges.</div>`,
         },
     },
+    sam: {
+        group: "region",
+        title: { vi: "Vật thể (SAM)", en: "Object (SAM)" },
+        summary: { vi: "Chạm một điểm để chọn cả vật thể bằng model SAM 3.1.", en: "Tap one point and let SAM 3.1 select the whole object." },
+        body: {
+            vi: `<h3>Nó làm gì?</h3><p><strong>Vật thể (SAM)</strong> gửi điểm bạn chạm lên server, chạy model <strong>SAM 3.1</strong> và trả về một mask sạch men theo vật thể. Khác với <em>Chạm vùng</em> (flood-fill màu cục bộ), SAM hiểu hình dạng vật thể nên chọn được tóc, tay, thú cưng hoặc sản phẩm có nền phức tạp.</p><h3>Cách dùng</h3><ol><li>Thêm ảnh gốc và mở <strong>Công cụ</strong>.</li><li>Chọn <strong>Vật thể (SAM)</strong>.</li><li>Chạm một lần lên vật thể. Vùng chọn xuất hiện sau vài giây.</li><li>Chạm thêm điểm nếu thiếu phần (ví dụ tay áo), hoặc dùng <strong>Tẩy</strong> để bỏ phần thừa.</li><li>Mô tả thay đổi trong prompt rồi chạy.</li></ol><h3>Khi nào dùng?</h3><p>Khi vật thể có viền rõ nhưng nền rối, hoặc khi tô tay mất thời gian. Với mảng màu phẳng (anime, poster), <em>Chạm vùng</em> thường nhanh hơn.</p><h3>Giới hạn</h3><ul><li>Cần model <code>sam3.1_multiplex_fp16.safetensors</code>; nếu thiếu, nút sẽ ẩn và app quay về Chạm vùng.</li><li>Mỗi lần chạm là một lượt GPU; trên 6 GB nên chờ lượt trước xong.</li><li>Mask vẫn có thể lưu nháp vào IndexedDB nếu bật <em>Lưu nháp mask</em>.</li></ul><div class="info-tip">Sau khi SAM chọn, dùng <strong>Co/Giãn vùng tô</strong> để chỉnh viền 1–3 px; đừng tô lại từ đầu.</div>`,
+            en: `<h3>What it does</h3><p><strong>Object (SAM)</strong> sends the point you tap to the server, runs the local <strong>SAM 3.1</strong> model and returns a clean mask that follows the object. Unlike <em>Tap region</em> (a local colour flood fill), SAM understands shape, so it can select hair, hands, pets or products on a busy background.</p><h3>How to use it</h3><ol><li>Add a source image and open <strong>Tools</strong>.</li><li>Choose <strong>Object (SAM)</strong>.</li><li>Tap the object once. The selection appears after a few seconds.</li><li>Tap more points if a part is missing (a sleeve, for example), or use <strong>Erase</strong> to remove extra area.</li><li>Describe the change in the prompt and run.</li></ol><h3>When to use it</h3><p>Objects with clear edges on a messy background, or when hand-painting takes too long. For flat colour areas (anime, posters), <em>Tap region</em> is usually faster.</p><h3>Limits</h3><ul><li>Requires <code>sam3.1_multiplex_fp16.safetensors</code>; without it the button hides and the app falls back to Tap region.</li><li>Each tap is one GPU pass; on 6 GB wait for the previous one to finish.</li><li>The mask can still be saved as a draft in IndexedDB when <em>Keep mask drafts</em> is on.</li></ul><div class="info-tip">After SAM selects, use <strong>Shrink/Expand</strong> to adjust the edge by 1–3 px instead of painting again.</div>`,
+        },
+    },
     brush: {
         group: "region",
-        title: { vi: "Cỡ cọ và phóng to", en: "Brush size and zoom" },
-        summary: { vi: "Cỡ cọ tính bằng pixel màn hình; zoom giúp tô chi tiết.", en: "Brush size is in screen pixels; zoom helps fine work." },
+        title: { vi: "Cỡ cọ và phóng to", en: "Brush size and zoom" },        summary: { vi: "Cỡ cọ tính bằng pixel màn hình; zoom giúp tô chi tiết.", en: "Brush size is in screen pixels; zoom helps fine work." },
         body: {
             vi: `<h3>Cỡ cọ</h3><p>Cỡ cọ là đường kính nét vẽ trên màn hình. Cọ nhỏ (6–20 px) cho mắt, tóc, chữ; cọ lớn (60–160 px) cho mảng nền hoặc vật thể lớn.</p><h3>Phóng to</h3><p>Dùng nút <strong>+ / −</strong> hoặc chụm hai ngón trên ảnh. Khi phóng to, một pixel màn hình ứng với ít pixel ảnh hơn, nên nét vẽ chính xác hơn. Chọn công cụ <strong>Bàn tay</strong> để kéo ảnh khi đã zoom.</p><h3>Mẹo</h3><ul><li>Tô viền trước, tô kín sau.</li><li>Zoom 200–300% cho chi tiết nhỏ.</li><li>Nhấn <strong>⤢</strong> để trả về 100%.</li></ul><div class="info-tip">Nếu nét vẽ bị lệch, kiểm tra <em>Bù con trỏ</em>: nét được vẽ cao hơn đầu ngón tay khoảng 34 px để bạn nhìn thấy.</div>`,
             en: `<h3>Brush size</h3><p>Diameter in screen pixels. Small (6–20 px) for eyes, hair and text; large (60–160 px) for backgrounds and big objects.</p><h3>Zoom</h3><p>Use <strong>+ / −</strong> or pinch. Zooming in gives finer control. Pick the <strong>Hand</strong> tool to pan while zoomed.</p><h3>Tips</h3><ul><li>Outline first, fill afterwards.</li><li>Use 200–300% for fine details.</li><li>Press <strong>⤢</strong> to return to 100%.</li></ul>`,
@@ -513,6 +740,24 @@ const FEATURE_INFO = {
             en: `<h3>Status dot</h3><p>The dot in the header shows whether the app can reach ComfyUI. Tap it to refresh. Settings → Data also shows VRAM in use.</p><h3>Stop</h3><p>While a job runs, <strong>Stop</strong> appears next to Run. It tells ComfyUI to interrupt and free the GPU; the current image will not finish.</p><div class="info-tip">If the server is offline, check that ComfyUI is running on the laptop and both devices are on the same Tailscale network.</div>`,
         },
     },
+    remote: {
+        group: "result",
+        title: { vi: "Truy cập từ xa bằng Tailscale (an toàn)", en: "Remote access with Tailscale (safely)" },
+        summary: { vi: "Chỉ dùng Tailscale Serve trong tailnet; không mở cổng, không Funnel.", en: "Use Tailscale Serve inside your tailnet only; no port forwarding, no Funnel." },
+        body: {
+            vi: `<h3>Vì sao phải cẩn thận?</h3><p>ComfyUI <strong>không có đăng nhập</strong>. Ai mở được giao diện ComfyUI có thể gửi workflow, đọc ảnh trong <code>input/</code>/<code>output/</code>, xem nhật ký và chạy lệnh Python qua custom node. Trên máy cá nhân, điều đó đồng nghĩa với nguy cơ <strong>RCE</strong> (thực thi mã từ xa) nếu bạn cài custom node lạ hoặc để lộ cổng ra Internet.</p><h3>Cách an toàn</h3><ol><li>Cài Tailscale trên PC và điện thoại, đăng nhập <strong>cùng một tài khoản</strong>.</li><li>Chạy <code>tailscale serve --bg --https=443 http://127.0.0.1:8188</code>. Chỉ dùng <strong>Serve</strong>; không dùng <code>--listen 0.0.0.0</code>, không mở cổng router.</li><li>Mở <code>https://&lt;may&gt;.&lt;tailnet&gt;.ts.net/mobile</code> trên điện thoại.</li><li>Xong việc thì tắt: <code>tailscale serve --https=443 off</code>.</li></ol><h3>Quy tắc bắt buộc</h3><ul><li><strong>Không bật Funnel</strong> (<code>tailscale funnel</code>) và không chia sẻ link hoặc tailnet cho thiết bị không tin cậy.</li><li>Dùng <strong>ACL</strong> và phê duyệt thiết bị của Tailscale để chỉ máy của bạn vào được cổng 443; thu hồi thiết bị lạ ngay.</li><li>Không cài custom node không rõ nguồn gốc. Mỗi custom node là code Python chạy trên máy bạn.</li><li>Nếu cần truy cập từ máy không tin cậy, hãy dùng một Windows user/VM riêng, hoặc chỉ chạy khi thật cần.</li><li>Tailscale chỉ mã hóa đường truyền; nó không thay thế xác thực của ComfyUI.</li></ul><div class="info-tip">Kiểm tra định kỳ: <code>tailscale status</code> và <code>tailscale serve status</code>, hoặc chạy <code>Remote-Access-Off.bat</code> khi xong. Thấy thiết bị lạ hoặc proxy còn bật khi không dùng là dấu hiệu cần xử lý ngay.</div>`,
+            en: `<h3>Why this matters</h3><p>ComfyUI has <strong>no login</strong>. Anyone who can open its UI can submit workflows, read images in <code>input/</code> and <code>output/</code>, read records and run Python through custom nodes. On a personal PC that means a real <strong>remote-code-execution (RCE)</strong> risk if you install untrusted custom nodes or expose the port to the Internet.</p><h3>The safe setup</h3><ol><li>Install Tailscale on the PC and phone, signed in to the <strong>same account</strong>.</li><li>Run <code>tailscale serve --bg --https=443 http://127.0.0.1:8188</code>. Use <strong>Serve</strong> only; never <code>--listen 0.0.0.0</code> and never forward a router port.</li><li>Open <code>https://&lt;machine&gt;.&lt;tailnet&gt;.ts.net/mobile</code> on the phone.</li><li>When finished, turn it off: <code>tailscale serve --https=443 off</code>.</li></ol><h3>Hard rules</h3><ul><li><strong>Do not enable Funnel</strong> (<code>tailscale funnel</code>) and do not share the link or the tailnet with an untrusted device.</li><li>Use Tailscale <strong>ACLs</strong> and device approval so only your devices can reach port 443; revoke unknown devices immediately.</li><li>Do not install custom nodes from untrusted sources. Every custom node is Python code running on your machine.</li><li>For an untrusted device, use a separate Windows user or VM, or only run the server when needed.</li><li>Tailscale encrypts transport; it does not add authentication to ComfyUI.</li></ul><div class="info-tip">Check <code>tailscale status</code> and <code>tailscale serve status</code> regularly, or run <code>Remote-Access-Off.bat</code> when you finish. An unknown device or a proxy left on when idle is a signal to act.</div>`,
+        },
+    },
+    appbg: {
+        group: "app",
+        title: { vi: "Hình nền ứng dụng", en: "App background" },
+        summary: { vi: "Dùng ảnh hoặc GIF của bạn làm nền, chỉnh mờ, độ phủ và cách khớp.", en: "Use your own image or GIF behind the app, with opacity, blur and fit." },
+        body: {
+            vi: `<h3>Nó làm gì?</h3><p>Bạn có thể đặt một ảnh hoặc GIF làm nền cho toàn bộ giao diện, kể cả khi mở Cài đặt. Nền chỉ lưu trong trình duyệt này bằng IndexedDB và không gửi lên máy chủ.</p><h3>Cách dùng</h3><ol><li>Mở <strong>Cài đặt → Chung → Hình nền ứng dụng</strong>.</li><li>Chọn ảnh/GIF (tối đa khoảng 12 MB).</li><li>Bật <strong>Hiện hình nền</strong>.</li><li>Chỉnh <strong>Độ mờ</strong>, <strong>Làm mờ</strong> và <strong>Lớp phủ dễ đọc</strong> để chữ vẫn rõ.</li><li>Chọn <strong>Cách khớp</strong> (phủ kín, vừa khung, kéo giãn, lặp lại), <strong>Vị trí</strong>, <strong>Dịch ngang/dọc</strong> và <strong>Phóng to/cắt</strong> để căn đúng vùng ảnh.</li><li>Bật <strong>Cuộn theo trang</strong> nếu muốn nền di chuyển cùng nội dung.</li><li>Bấm <strong>Đặt lại điều chỉnh</strong> để trả các thông số về mặc định mà vẫn giữ tệp.</li></ol><h3>Mẹo</h3><ul><li>Ảnh tối, ít chi tiết giúp giao diện dễ đọc hơn.</li><li>GIF lớn làm pin tụt nhanh trên điện thoại; dùng GIF nhỏ hoặc ảnh tĩnh.</li><li>Nền chỉ là trang trí; nó không ảnh hưởng ảnh bạn đang chỉnh sửa.</li></ul><div class="info-tip">Bấm <strong>Xóa nền</strong> để xóa hẳn tệp khỏi trình duyệt; tắt công tắc chỉ ẩn tạm thời.</div>`,
+            en: `<h3>What it does</h3><p>Set an image or GIF behind the whole interface, including the Settings dialog. The file stays in this browser in IndexedDB and is never uploaded to the server.</p><h3>How to use it</h3><ol><li>Open <strong>Settings → General → App background</strong>.</li><li>Choose an image or GIF (about 12 MB max).</li><li>Turn on <strong>Show app background</strong>.</li><li>Adjust <strong>Opacity</strong>, <strong>Blur</strong> and the <strong>Readability overlay</strong> so text stays legible.</li><li>Pick <strong>Fit</strong> (cover, contain, stretch, tile), <strong>Position</strong>, <strong>Horizontal/Vertical offset</strong> and <strong>Zoom / crop</strong> to frame the part you want.</li><li>Turn on <strong>Scroll with the page</strong> if the image should move with the content.</li><li>Use <strong>Reset adjustments</strong> to return every value to the default while keeping the file.</li></ol><h3>Tips</h3><ul><li>Dark, low-detail images keep the UI readable.</li><li>Large GIFs drain phone batteries; use a small GIF or a still image.</li><li>The background is decoration only and never changes the image you are editing.</li></ul><div class="info-tip"><strong>Remove background</strong> deletes the file from the browser; the switch only hides it temporarily.</div>`,
+        },
+    },
     theme: {
         group: "app",
         title: { vi: "Theme sáng và tối", en: "Light and dark themes" },
@@ -532,7 +777,7 @@ const FEATURE_INFO = {
         },
     },
 };
-const INFO_ORDER = ["source", "prompt", "resolution", "speed", "mask", "brush", "offset", "denoise", "locks", "outpaint", "background", "vlm", "forecast", "approval", "result", "export", "server", "theme", "tips"];
+const INFO_ORDER = ["editmode", "source", "prompt", "resolution", "speed", "mask", "sam", "brush", "offset", "denoise", "locks", "outpaint", "background", "vlm", "forecast", "approval", "result", "export", "server", "remote", "theme", "appbg", "tips"];
 const INFO_GROUPS = {
     start: { vi: "Bắt đầu", en: "Getting started" },
     region: { vi: "Vùng chọn và khung", en: "Region and framing" },
@@ -635,6 +880,18 @@ const TIPS = [
     { vi: "Ảnh có logo hoặc chữ: tô mask nhỏ đúng chữ và bật Giữ chủ thể.", en: "Images with logos or text: paint a tight mask over the text and enable Keep subject." },
     { vi: "Trước khi thay nền, mô tả hướng sáng và bóng đổ để chủ thể không bị 'dán'.", en: "Before replacing a background, describe the light direction and shadows so the subject is not pasted on." },
     { vi: "Server đang bận GPU thì dự đoán và đánh giá sẽ chậm; đợi lượt vẽ xong rồi chạy.", en: "When the GPU is busy, forecasts and reviews are slow; wait for the run to finish first." },
+    { vi: "Vật thể (SAM): chạm một điểm lên vật thể, chờ mask hiện rồi mới chạm thêm.", en: "Object (SAM): tap one point on the object, wait for the mask, then add more taps." },
+    { vi: "SAM chọn dư tóc hoặc nền? Dùng Tẩy hoặc Co vùng tô thay vì chạy lại SAM.", en: "SAM picked up hair or background? Erase or Shrink the mask instead of running SAM again." },
+    { vi: "Tách nền AI (BiRefNet) tô vùng nền để thay thế; kiểm tra viền tóc trước khi chạy.", en: "AI cutout (BiRefNet) paints the background for replacement; check hair edges before running." },
+    { vi: "Tạo ảnh từ văn bản nằm trong Chế độ chỉnh sửa (nút M/D/A/T), không phải nút riêng.", en: "Text-to-Image lives in Editing mode (the M/D/A/T badge), not as a separate button." },
+    { vi: "Sau khi tạo ảnh nháp, app chuyển sang Thủ công để bạn tô mask hoặc mở rộng khung.", en: "After a text draft is created the app switches to Manual so you can mask or outpaint it." },
+    { vi: "Nút Chia đôi kéo thanh trượt để so sánh đúng một vùng giữa ảnh gốc và kết quả.", en: "Split drags a slider so you can compare one region of the source and result." },
+    { vi: "Kho công thức lấy các lượt chạy điểm cao trong nhật ký; bật ghi prompt để có dữ liệu.", en: "Prompt recipes come from high-scoring journal runs; keep prompt logging on to build them." },
+    { vi: "Hình nền app: dùng ảnh tối, giảm độ mờ và tăng lớp phủ để chữ luôn rõ.", en: "App background: use a dark image, lower opacity and raise the overlay so text stays readable." },
+    { vi: "Tailscale: chỉ dùng Serve, không Funnel, không mở cổng; ComfyUI không có mật khẩu.", en: "Tailscale: Serve only, never Funnel, never open a port; ComfyUI has no password." },
+    { vi: "Ai vào được ComfyUI có thể chạy custom node Python trên máy bạn; chỉ chia sẻ trong tailnet tin cậy.", en: "Anyone who reaches ComfyUI can run Python custom nodes on your PC; share only inside a trusted tailnet." },
+    { vi: "Bật Không ghi prompt và Tự xóa ảnh đầu vào khi chỉnh ảnh riêng tư.", en: "Turn on Do not log prompts and Delete uploaded inputs for private images." },
+    { vi: "Khóa cấu trúc bằng ControlNet Canny đang tắt do lỗi ComfyUI 0.45.0; app tự dùng VAEEncode + prompt.", en: "ControlNet Canny structure lock is off due to a ComfyUI 0.45.0 bug; the app falls back to VAEEncode + prompt." },
 ];
 let tipIndex = Number(localStorage.getItem("qwen-editor-tip-index") || 0);
 function renderTips() {
@@ -687,7 +944,9 @@ function applyPreferences() {
         const node = [...element.childNodes].find(child => child.nodeType === Node.TEXT_NODE);
         if (!node) return;
         if (!element.dataset.vi) element.dataset.vi = node.textContent;
-        node.textContent = language === "en" ? element.dataset.en : element.dataset.vi;
+        node.textContent = language === "zh"
+            ? zhText(element.dataset.en)
+            : language === "en" ? element.dataset.en : element.dataset.vi;
     });
     document.querySelectorAll("[data-label-en]").forEach(element => {
         element.dataset.labelVi ||= element.getAttribute("aria-label");
@@ -696,11 +955,13 @@ function applyPreferences() {
     });
     document.querySelectorAll("[data-placeholder-en]").forEach(element => {
         if (!element.dataset.placeholderVi) element.dataset.placeholderVi = element.placeholder;
-        element.placeholder = language === "en" ? element.dataset.placeholderEn : element.dataset.placeholderVi;
+        element.placeholder = language === "zh" ? zhText(element.dataset.placeholderEn)
+            : language === "en" ? element.dataset.placeholderEn : element.dataset.placeholderVi;
     });
     document.querySelectorAll("[data-alt-en]").forEach(element => {
         if (!element.dataset.altVi) element.dataset.altVi = element.alt;
-        element.alt = language === "en" ? element.dataset.altEn : element.dataset.altVi;
+        element.alt = language === "zh" ? zhText(element.dataset.altEn)
+            : language === "en" ? element.dataset.altEn : element.dataset.altVi;
     });
     document.querySelectorAll("button[data-language]").forEach(button =>
         button.setAttribute("aria-pressed", String(button.dataset.language === language)));
@@ -709,6 +970,7 @@ function applyPreferences() {
     document.querySelectorAll("button[data-preset]").forEach(button =>
         button.setAttribute("aria-pressed", String(button.dataset.preset === settings.preset)));
     applyTheme();
+    applyAppBackground();
     renderAllThemeLists();
     renderGuide();
     $("#settings-open").title = text("Cài đặt", "Settings");
@@ -765,6 +1027,47 @@ function renderSettings() {
     $("#set-tips").checked = settings.tips;
     $("#set-learn").checked = settings.learn;
     $("#set-auto-review").checked = settings.autoReview;
+    const bgOn = $("#set-app-bg");
+    if (bgOn) bgOn.checked = Boolean(settings.appBg);
+    const bgRange = (id, key) => {
+        const range = $(id);
+        if (range) range.value = settings[key];
+        const number = $(`${id}-number`);
+        if (number && document.activeElement !== number) number.value = settings[key];
+    };
+    bgRange("#set-bg-opacity", "bgOpacity");
+    bgRange("#set-bg-blur", "bgBlur");
+    bgRange("#set-bg-dim", "bgDim");
+    bgRange("#set-bg-x", "bgX");
+    bgRange("#set-bg-y", "bgY");
+    bgRange("#set-bg-zoom", "bgZoom");
+    const bgFit = $("#set-bg-fit");
+    if (bgFit) bgFit.value = settings.bgFit || "cover";
+    const bgPosition = $("#set-bg-position");
+    if (bgPosition) bgPosition.value = settings.bgPosition || "center";
+    const bgScroll = $("#set-bg-scroll");
+    if (bgScroll) bgScroll.checked = Boolean(settings.bgScroll);
+    const tier = $("#set-tier");
+    if (tier) tier.value = settings.hardwareTier || "auto";
+    const privacyToggle = (id, value) => { const node = $(id); if (node) node.checked = Boolean(value); };
+    privacyToggle("#set-no-prompt-log", settings.noPromptLog);
+    privacyToggle("#set-auto-delete", settings.autoDeleteInputs);
+    privacyToggle("#set-mask-draft", settings.maskDraft !== false);
+    privacyToggle("#set-offline", settings.offlineMode);
+    const colorLock = $("#color-lock");
+    if (colorLock) colorLock.checked = settings.colorLock !== false;
+    const chroma = $("#chroma-blend");
+    if (chroma) chroma.value = settings.chromaBlend || "off";
+    const control = $("#control-strength");
+    if (control) control.value = Math.round((settings.controlStrength || 0.55) * 100);
+    const controlNumber = $("#control-strength-number");
+    if (controlNumber && document.activeElement !== controlNumber) controlNumber.value = Math.round((settings.controlStrength || 0.55) * 100);
+    const snapQuick = $("#mask-snap-quick");
+    if (snapQuick) snapQuick.setAttribute("aria-pressed", String(settings.maskSnap !== false));
+    const privacyState = $("#privacy-state");
+    if (privacyState) privacyState.textContent = settings.noPromptLog
+        ? text("Prompt không được ghi vào nhật ký; kho công thức sẽ trống.", "Prompts are not written to the journal; recipes stay empty.")
+        : text("Nhật ký lưu prompt cục bộ để tạo kho công thức.", "The journal stores prompts locally to build recipes.");
     $("#export-format").value = settings.exportFormat;
     $("#theme-current").textContent = `${themeName()} · ${settings.theme === "dark" ? text("bản tối", "dark") : text("bản sáng", "light")}`;
     updateNotifyState();
@@ -839,8 +1142,19 @@ function bindSettings() {
         toast(text(`Tính cách phản biện: ${button.textContent}`, `Critic preset: ${button.textContent}`));
     }));
     const set = (id, key, type = "checkbox", transform = value => value) =>
-        $(id).addEventListener("change", event => {
-            settings[key] = type === "checkbox" ? event.target.checked : transform(event.target.value);
+        $(id).addEventListener("change", async event => {
+            const next = type === "checkbox" ? event.target.checked : transform(event.target.value);
+            const confirm = CONFIRM_SETTINGS[key];
+            if (confirm && settings.confirmChanges !== false && !E2E) {
+                const base = language === "vi" ? confirm : (CONFIRM_SETTINGS_EN[key] || confirm);
+                const pack = language === "zh"
+                    ? { title: zhText(base.title), body: zhText(base.body), detail: zhText(base.detail) }
+                    : base;
+                const ok = await confirmAction({ title: pack.title, body: pack.body, detail: pack.detail,
+                    label: text("Xác nhận", "Confirm") });
+                if (!ok) { event.target.checked = !next; return; }
+            }
+            settings[key] = next;
             saveSettings();
             applyPreferences();
         });
@@ -1066,6 +1380,7 @@ function toast(message) {
 
 /* ---------- Tabs ---------- */
 function newTab() {
+    const preferredMode = habit("editMode", settings.editMode || "manual");
     return { id: crypto.randomUUID(), number: nextNumber++, name: "", mode: "sequence", images: [], extraGroups: [], prompt: "", avoid: "",
         resolution: settings.resolution, speed: habit("speed", settings.speed), result: null, results: [], resultIndex: null, before: null, view: "after", busy: false, jobId: null,
         sequenceJobs: [], nextRound: 0, batchSeed: null, traceTargets: [], vlmStatus: "idle", vlmTargetId: null, vlmExpected: false,
@@ -1075,7 +1390,7 @@ function newTab() {
         vlmRoles: settings.vlmRoles !== false,
         maskCanvas: null, maskCount: 0, maskHistory: [], maskRedo: [], maskView: null,
         maskTool: "move", maskQuickTools: false,
-        editMode: habit("editMode", settings.editMode || "manual"),
+        editMode: preferredMode === "create" ? "text" : preferredMode,
         toolsHidden: Boolean(habit("toolsHidden", false)),
         progressHidden: Boolean(habit("progressHidden", false)),
         startedAt: 0, stage: "", percent: null, remaining: "", status: "Sẵn sàng", state: "Chưa có ảnh" };
@@ -1090,9 +1405,16 @@ function savedImages(images) {
     }));
 }
 
+function persistableResult(result) {
+    if (!result || typeof result !== "object") return result;
+    const { displayUrl, ...rest } = result;
+    return rest;
+}
+
 function save() {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ selectedId, nextNumber, tabs: tabs.map(tab => ({
         ...tab, maskCanvas: undefined, maskHistory: undefined, maskRedo: undefined, traceFallback: undefined, overlay: undefined, edgeMap: undefined,
+        result: persistableResult(tab.result), results: (tab.results || []).map(persistableResult),
         images: savedImages(tab.images), extraGroups: tab.extraGroups.map(group => ({
             ...group, images: savedImages(group.images),
         })),
@@ -1124,6 +1446,16 @@ function restore() {
     } catch { sessionStorage.removeItem(STORAGE_KEY); }
     if (!tabs.length) tabs.push(newTab());
     if (!tabs.some(tab => tab.id === selectedId)) selectedId = tabs[0].id;
+    if (settings.maskDraft) {
+        // Restore painted regions from IndexedDB after the session snapshot.
+        Promise.all(tabs.filter(tab => tab.images.length).map(async tab => {
+            if (!await restoreMaskDraft(tab)) return;
+            if (tab.id === selectedId) {
+                layoutMaskCanvas();
+                renderMaskSummary();
+            }
+        })).catch(() => {});
+    }
 }
 
 function inputURL(name) {
@@ -1366,7 +1698,7 @@ function renderImages() {
     const tab = selected();
     renderImageRows($("#image-list"), tab.images, tab.busy, renderImages);
     $("#source-empty").hidden = tab.images.length > 0;
-    $("#image-count").textContent = text(`${tab.images.length} ảnh`, `${tab.images.length} images`);
+    $("#image-count").textContent = text(`${tab.images.length} ảnh`, `${tab.images.length} image${tab.images.length === 1 ? "" : "s"}`);
     $("#image-hint").hidden = tab.mode === "sequence";
     $("#image-hint").textContent = text("Ảnh đầu tiên quyết định kích thước kết quả. Các ảnh được phối hợp trong cùng một lần.", "The first image sets the output size. Images are combined in one edit.");
     $("#source-file").disabled = tab.busy;
@@ -1472,7 +1804,7 @@ const maskPointer = {
     pointers: new Map(), pinch: null, panning: null, lastTap: 0, lastTapX: 0, lastTapY: 0,
 };
 
-const MASK_TOOL_LABELS = { brush: ["Cọ", "Brush"], erase: ["Tẩy", "Eraser"], tap: ["Chạm vùng", "Tap region"], move: ["Bàn tay", "Hand"] };
+const MASK_TOOL_LABELS = { brush: ["Cọ", "Brush"], erase: ["Tẩy", "Eraser"], tap: ["Chạm vùng", "Tap region"], sam: ["Vật thể (SAM)", "Object (SAM)"], move: ["Bàn tay", "Hand"] };
 
 function applyMaskToolUI() {
     const tab = selected();
@@ -1485,7 +1817,7 @@ function applyMaskToolUI() {
     });
     // The compact toolbar only appears after Brush is picked in Tools; Hand has its icon there too.
     $("#mask-quick-tools").hidden = !tab?.maskQuickTools;
-    if (canvas) canvas.style.cursor = tool === "move" ? "grab" : tool === "tap" ? "pointer" : "crosshair";
+    if (canvas) canvas.style.cursor = tool === "move" ? "grab" : tool === "tap" || tool === "sam" ? "pointer" : "crosshair";
     const [vi, en] = MASK_TOOL_LABELS[tool] || MASK_TOOL_LABELS.move;
     const toolsButton = $("#tools-open");
     if (toolsButton) {
@@ -1743,6 +2075,7 @@ function applyMaskSnapshot(tab, image, count) {
     renderMaskSummary();
     updateMaskWarning(tab);
     save();
+    scheduleMaskDraft(tab);
 }
 
 function strokeMask(point, previous, erase) {
@@ -1828,6 +2161,109 @@ function maskSnapshot(tab) {
     return { image: canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height), count: tab.maskCount || 0 };
 }
 
+/* ---------- Mask drafts (IndexedDB) ----------
+   The mask canvas holds pixels, not JSON: it cannot live in sessionStorage.
+   Each tab stores one PNG draft keyed by tab id + source image, written 0.7 s
+   after a stroke ends, and restored when the page reloads or the browser
+   kills the tab in the background. */
+const MASK_DB = "echapic-art";
+const MASK_STORE = "mask-drafts";
+let maskDBPromise = null;
+function maskDB() {
+    if (!maskDBPromise) {
+        maskDBPromise = new Promise((resolve, reject) => {
+            if (typeof indexedDB === "undefined") { reject(new Error("indexedDB unavailable")); return; }
+            const request = indexedDB.open(MASK_DB, 1);
+            request.onupgradeneeded = () => {
+                if (!request.result.objectStoreNames.contains(MASK_STORE)) request.result.createObjectStore(MASK_STORE);
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    }
+    return maskDBPromise;
+}
+function maskDraftKey(tab) {
+    const source = tab?.images?.[0];
+    if (!source) return "";
+    return `${tab.id}:${source.uploaded || source.name || source.url}`;
+}
+let maskDraftTimer = 0;
+function scheduleMaskDraft(tab = selected()) {
+    if (!settings.maskDraft || !tab?.maskCanvas) return;
+    clearTimeout(maskDraftTimer);
+    maskDraftTimer = setTimeout(() => saveMaskDraft(tab), 700);
+}
+async function saveMaskDraft(tab) {
+    if (!settings.maskDraft || !tab?.maskCanvas) return;
+    const key = maskDraftKey(tab);
+    if (!key) return;
+    try {
+        const blob = await new Promise(resolve => tab.maskCanvas.toBlob(resolve, "image/png"));
+        if (!blob) return;
+        const db = await maskDB();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(MASK_STORE, "readwrite");
+            tx.objectStore(MASK_STORE).put({
+                blob, width: tab.maskCanvas.width, height: tab.maskCanvas.height,
+                count: tab.maskCount || 0, savedAt: Date.now(),
+            }, key);
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+        });
+    } catch { /* private mode or storage full: keep working without drafts */ }
+}
+async function deleteMaskDraft(tab) {
+    const key = maskDraftKey(tab);
+    if (!key) return;
+    try {
+        const db = await maskDB();
+        const tx = db.transaction(MASK_STORE, "readwrite");
+        tx.objectStore(MASK_STORE).delete(key);
+    } catch { }
+}
+async function clearMaskDraftsForTab(tab) {
+    try {
+        const db = await maskDB();
+        const tx = db.transaction(MASK_STORE, "readwrite");
+        const store = tx.objectStore(MASK_STORE);
+        const request = store.openCursor();
+        request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor) return;
+            if (String(cursor.key).startsWith(`${tab.id}:`)) cursor.delete();
+            cursor.continue();
+        };
+    } catch { }
+}
+async function restoreMaskDraft(tab) {
+    if (!settings.maskDraft) return false;
+    const key = maskDraftKey(tab);
+    if (!key) return false;
+    try {
+        const db = await maskDB();
+        const record = await new Promise((resolve, reject) => {
+            const tx = db.transaction(MASK_STORE, "readonly");
+            const request = tx.objectStore(MASK_STORE).get(key);
+            request.onsuccess = () => resolve(request.result || null);
+            request.onerror = () => reject(request.error);
+        });
+        if (!record?.blob) return false;
+        const bitmap = await createImageBitmap(record.blob);
+        tab.maskCanvas = document.createElement("canvas");
+        tab.maskCanvas.width = record.width || bitmap.width;
+        tab.maskCanvas.height = record.height || bitmap.height;
+        tab.maskCanvas.getContext("2d").drawImage(bitmap, 0, 0);
+        bitmap.close();
+        tab.maskCount = record.count || 0;
+        tab.maskMeasure = undefined;
+        tab.maskRevision = (tab.maskRevision || 0) + 1;
+        tab.maskHistory = [];
+        tab.maskRedo = [];
+        return true;
+    } catch { return false; }
+}
+
 function undoMask() {
     const tab = selected();
     if (!tab?.maskHistory?.length) return;
@@ -1861,6 +2297,7 @@ function clearMask() {
     renderMaskSummary();
     updateMaskWarning(tab);
     save();
+    deleteMaskDraft(tab);
 }
 
 function adjustMaskedRegion(direction) {
@@ -1909,6 +2346,7 @@ function adjustMaskedRegion(direction) {
     renderMaskSummary();
     updateMaskWarning(tab);
     save();
+    scheduleMaskDraft(tab);
     const button = $(direction < 0 ? "#mask-shrink" : "#mask-grow");
     button.classList.remove("pulse");
     void button.offsetWidth;
@@ -2323,11 +2761,17 @@ function bindMask() {
         if (!tab.maskCanvas) return;
         const point = maskPoint(event);
         if (!point) return;
+        if (maskPointer.tool === "sam") {
+            pushMaskHistory(tab);
+            toolMask(tab, "sam", point);
+            return;
+        }
         pushMaskHistory(tab);
         if (maskPointer.tool === "tap") {
             floodMask(point);
             renderCost();
             save();
+            scheduleMaskDraft(tab);
             return;
         }
         maskPointer.active = true;
@@ -2388,6 +2832,7 @@ function bindMask() {
             $("#advanced-summary").textContent = summaryValue(selected());
             updateMaskWarning(selected());
             save();
+            scheduleMaskDraft(selected());
         }
     };
     viewport.addEventListener("pointerup", finishPointer);
@@ -2738,7 +3183,7 @@ function renderResult() {
         button.type = "button";
         button.className = "result-item" + (tab.resultIndex === index ? " selected" : "");
         const thumbnail = document.createElement("img");
-        thumbnail.src = result.url;
+        thumbnail.src = result.displayUrl || result.url;
         thumbnail.alt = "";
         const label = document.createElement("span");
         label.textContent = text(`Ảnh ${index + 1}`, `Image ${index + 1}`);
@@ -2754,7 +3199,7 @@ function renderResult() {
         resultList.append(button);
     });
     if (!tab.result) return;
-    $("#download").href = tab.result.url;
+    $("#download").href = tab.result.displayUrl || tab.result.url;
     $("#download").download = tab.result.filename;
     $("#download").textContent = text("Tải ảnh về", "Download image");
     const ready = (tab.results || []).filter(result => result?.url && !result.error).length;
@@ -2762,7 +3207,13 @@ function renderResult() {
     downloadAll.hidden = ready < 2;
     downloadAll.textContent = text(`Tải tất cả ${ready} ảnh về (ZIP)`, `Download all ${ready} images (ZIP)`);
     $(".compare button[data-view=before]").disabled = !tab.before;
+    const splitToggle = $("#split-toggle");
+    if (splitToggle) {
+        splitToggle.hidden = !tab.before;
+        splitToggle.setAttribute("aria-pressed", String(Boolean(tab.split)));
+    }
     selectView(tab.view, true);
+    renderSplit();
 }
 
 /* ---------- VLM reasoning ---------- */
@@ -3615,6 +4066,18 @@ async function buildGraph(tab, images, groups, seed, prepared = null) {
             denoise: Math.max(prepared.hasMask || tab.outpaint ? 0.2 : 0.35, tab.denoise / 100),
         } };
     }
+    if (tab.structure && settings.controlnet !== false && serverConfig.tools?.controlnet_ready) {
+        // Real ControlNet: Canny edges of the prepared image keep the silhouette
+        // while the prompt changes materials, colours or details.
+        const patch = serverConfig.tools.controlnet_model || "qwen_image_canny_diffsynth_controlnet.safetensors";
+        graph["30"] = { class_type: "Canny", inputs: {
+            image: ["4", 0], low_threshold: 0.4, high_threshold: 0.8 } };
+        graph["31"] = { class_type: "ModelPatchLoader", inputs: { name: patch } };
+        graph["32"] = { class_type: "QwenImageDiffsynthControlnet", inputs: {
+            model: ["14", 0], model_patch: ["31", 0], vae: ["3", 0],
+            image: ["30", 0], strength: Math.max(0.1, Math.min(1.2, Number(settings.controlStrength) || 0.55)) } };
+        if (graph["6"]?.inputs) graph["6"].inputs.model = ["32", 0];
+    }
     return graph;
 }
 
@@ -3769,6 +4232,7 @@ async function runTab(tab, analysis = null) {
     setTabStatus(tab, "Đang tải ảnh lên laptop...", "Đang tải ảnh");
     if (tab.id === selectedId) render();
     if (!analysis) await Promise.all([uploadImages(tab.images), workflow()]);
+    await releaseVram();
     await scheduleSequence(tab, analysis);
 }
 
@@ -3780,6 +4244,7 @@ async function runCombine(tab, analysis) {
     const graph = await buildGraph(tab, tab.images, tab.extraGroups,
         Math.floor(Math.random() * Number.MAX_SAFE_INTEGER), prepared);
     setTabStatus(tab, "Đang gửi lệnh chỉnh sửa...", "Đang xếp hàng");
+    await releaseVram();
     const submission = await sendGraph(graph, tab.speed, buildExtra(tab, analysis));
     tab.jobId = submission.prompt_id;
     tab.jobPrompt = analysis?.approvedPrompt || analysis?.final_prompt || tab.prompt;
@@ -3867,13 +4332,16 @@ function updateSequenceStatus(tab) {
 async function trackSequence(tab, task) {
     try {
         const result = await waitForResult(tab, task.id);
-        tab.results[task.index] = decorateResult(tab, result, task.index, tab.jobPrompt);
+        tab.results[task.index] = await refineResult(tab,
+            decorateResult(tab, result, task.index, tab.jobPrompt),
+            inputURL(tab.images[task.index].uploaded));
         tab.resultIndex = task.index;
         tab.result = tab.results[task.index];
         tab.before = inputURL(tab.images[task.index].uploaded);
         tab.view = "after";
         notifyIfHidden(tab, task.id, result, task.index + 1);
         completePending(task.id);
+        if (settings.autoDeleteInputs) deleteInputs([tab.images[task.index]]);
     } catch (error) {
         tab.results[task.index] = { error: error.message };
         completePending(task.id);
@@ -3994,7 +4462,8 @@ async function track(tab) {
     let completed = false;
     try {
         const result = await waitForResult(tab, tab.jobId);
-        tab.result = decorateResult(tab, result, 0, tab.jobPrompt);
+        tab.result = await refineResult(tab, decorateResult(tab, result, 0, tab.jobPrompt),
+            inputURL(tab.images[0].uploaded));
         tab.view = "after";
         tab.stage = "Hoàn tất";
         tab.percent = 100;
@@ -4002,6 +4471,7 @@ async function track(tab) {
         setTabStatus(tab, "Đã xong · ảnh đã lưu trên laptop", "Hoàn tất");
         notifyIfHidden(tab, tab.jobId, tab.result, 1);
         completePending(tab.jobId);
+        if (settings.autoDeleteInputs) deleteInputs(tab.images);
         completed = true;
     }
     catch (error) {
@@ -4293,7 +4763,7 @@ async function downloadConverted(format, quality) {
     if (!tab?.result) return;
     const base = tab.result.filename.replace(/\.[^.]+$/, "") || "qwen-edit";
     try {
-        const response = await fetch(tab.result.url);
+        const response = await fetch(tab.result.displayUrl || tab.result.url);
         const bitmap = await createImageBitmap(await response.blob());
         const canvas = document.createElement("canvas");
         canvas.width = bitmap.width;
@@ -4313,7 +4783,7 @@ async function downloadConverted(format, quality) {
         setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch {
         const anchor = document.createElement("a");
-        anchor.href = tab.result.url;
+        anchor.href = tab.result.displayUrl || tab.result.url;
         anchor.download = tab.result.filename;
         anchor.click();
     }
@@ -4383,7 +4853,7 @@ function selectView(view, force = false) {
     if (view === "before" && !tab.before) return;
     if (!force && tab.view === view) return;
     tab.view = view;
-    $("#result-image").src = view === "before" ? tab.before : tab.result.url;
+    $("#result-image").src = view === "before" ? tab.before : (tab.result.displayUrl || tab.result.url);
     $("#result-image").alt = view === "before" ? text("Ảnh chính ban đầu", "Original image") : text("Ảnh đã chỉnh sửa", "Edited image");
     document.querySelectorAll(".compare button").forEach(button => {
         const active = button.dataset.view === view;
@@ -4414,13 +4884,476 @@ function addImages(files, group = null) {
         tab.overlay = null;
         tab.edgeMap = null;
         tab.maskRevision = (tab.maskRevision || 0) + 1;
+        clearMaskDraftsForTab(tab);
     }
     save();
     if (group) renderGroups();
     else renderImages();
 }
 
-/* ---------- Events ---------- */
+/* ---------- v1.0.3: client-side fidelity, masks, tools and privacy ---------- */
+
+function recountMask(tab) {
+    const canvas = tab.maskCanvas;
+    if (!canvas) return 0;
+    const width = canvas.width;
+    const height = canvas.height;
+    const data = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, width, height).data;
+    const step = Math.max(1, Math.floor(Math.sqrt(width * height / 250000)));
+    let painted = 0;
+    for (let y = 0; y < height; y += step) {
+        for (let x = 0; x < width; x += step) {
+            if (data[(y * width + x) * 4 + 3] > 32) painted++;
+        }
+    }
+    tab.maskCount = painted ? painted * step * step : 0;
+    tab.maskMeasure = undefined;
+    tab.maskRevision = (tab.maskRevision || 0) + 1;
+    invalidateMaskOverlay(tab);
+    paintMaskView();
+    renderMaskSummary();
+    updateMaskWarning(tab);
+    save();
+    scheduleMaskDraft(tab);
+    return tab.maskCount;
+}
+
+function maskScaledCanvas(tab, width, height) {
+    if (!maskDirty(tab)) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d").drawImage(tab.maskCanvas, 0, 0, width, height);
+    return canvas;
+}
+
+/* CIELAB (D65) helpers for the Reinhard palette match. */
+function srgbToLinear(value) {
+    const v = value / 255;
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+}
+function rgbToLab(r, g, b, out) {
+    const R = srgbToLinear(r), G = srgbToLinear(g), B = srgbToLinear(b);
+    let x = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
+    let y = (R * 0.2126 + G * 0.7152 + B * 0.0722);
+    let z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+    const f = t => t > 0.008856 ? Math.cbrt(t) : (7.787 * t + 16 / 116);
+    x = f(x); y = f(y); z = f(z);
+    out[0] = 116 * y - 16;
+    out[1] = 500 * (x - y);
+    out[2] = 200 * (y - z);
+    return out;
+}
+function labToRgb(L, a, b, out) {
+    const fy = (L + 16) / 116, fx = fy + a / 500, fz = fy - b / 200;
+    const f = t => t > 0.206897 ? t * t * t : (t - 16 / 116) / 7.787;
+    const x = f(fx) * 0.95047, y = f(fy), z = f(fz) * 1.08883;
+    let R = x * 3.2406 - y * 1.5372 - z * 0.4986;
+    let G = -x * 0.9689 + y * 1.8758 + z * 0.0415;
+    let B = x * 0.0557 - y * 0.2040 + z * 1.0570;
+    const g = t => t <= 0.0031308 ? 12.92 * t : 1.055 * Math.pow(Math.max(0, t), 1 / 2.4) - 0.055;
+    out[0] = Math.max(0, Math.min(255, g(R) * 255));
+    out[1] = Math.max(0, Math.min(255, g(G) * 255));
+    out[2] = Math.max(0, Math.min(255, g(B) * 255));
+    return out;
+}
+function labStats(data, width, height, stride = 3) {
+    const lab = [0, 0, 0];
+    let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0;
+    for (let y = 0; y < height; y += stride) {
+        for (let x = 0; x < width; x += stride) {
+            const i = (y * width + x) * 4;
+            rgbToLab(data[i], data[i + 1], data[i + 2], lab);
+            sa += lab[1]; sb += lab[2]; saa += lab[1] * lab[1]; sbb += lab[2] * lab[2];
+            n++;
+        }
+    }
+    if (!n) return null;
+    const ma = sa / n, mb = sb / n;
+    return { a: ma, b: mb, sa: Math.sqrt(Math.max(1e-4, saa / n - ma * ma)),
+             sb: Math.sqrt(Math.max(1e-4, sbb / n - mb * mb)), n };
+}
+/* Reinhard transfer on the chroma channels only: the AI result keeps its own
+   light and detail, while the source palette, white balance and saturation win. */
+function matchPalette(sourceCanvas, targetCtx, width, height) {
+    if (!sourceCanvas || width * height > 2600000) return false;
+    const sourceCtx = sourceCanvas.getContext("2d", { willReadFrequently: true });
+    const sourceData = sourceCtx.getImageData(0, 0, width, height).data;
+    const target = targetCtx.getImageData(0, 0, width, height);
+    const data = target.data;
+    const src = labStats(sourceData, width, height, 3);
+    const gen = labStats(data, width, height, 3);
+    if (!src || !gen) return false;
+    const ka = Math.max(0.1, Math.min(4, src.sa / gen.sa));
+    const kb = Math.max(0.1, Math.min(4, src.sb / gen.sb));
+    const lab = [0, 0, 0];
+    const rgb = [0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+        rgbToLab(data[i], data[i + 1], data[i + 2], lab);
+        const a = src.a + ka * (lab[1] - gen.a);
+        const b = src.b + kb * (lab[2] - gen.b);
+        labToRgb(lab[0], a, b, rgb);
+        data[i] = rgb[0];
+        data[i + 1] = rgb[1];
+        data[i + 2] = rgb[2];
+    }
+    targetCtx.putImageData(target, 0, 0);
+    return true;
+}
+
+async function refineResult(tab, result, sourceUrl) {
+    if (!result?.url || !sourceUrl || result.refined) return result;
+    result.rawUrl = result.url;
+    try {
+        const [sourceBitmap, response] = await Promise.all([
+            loadBitmap(sourceUrl),
+            fetch(result.url, { cache: "no-store" }),
+        ]);
+        const resultBitmap = await createImageBitmap(await response.blob());
+        const width = resultBitmap.width;
+        const height = resultBitmap.height;
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(resultBitmap, 0, 0, width, height);
+        const sourceCanvas = document.createElement("canvas");
+        sourceCanvas.width = width;
+        sourceCanvas.height = height;
+        const sourceCtx = sourceCanvas.getContext("2d", { willReadFrequently: true });
+        sourceCtx.drawImage(sourceBitmap, 0, 0, width, height);
+        const mask = maskScaledCanvas(tab, width, height);
+        if (mask && !tab.outpaint && !tab.protect) {
+            // Pixel-space compositing: every pixel outside the painted mask keeps
+            // the exact original colour, so the VAE round trip cannot drift it.
+            const maskData = mask.getContext("2d", { willReadFrequently: true })
+                .getImageData(0, 0, width, height).data;
+            const original = sourceCtx.getImageData(0, 0, width, height).data;
+            const target = ctx.getImageData(0, 0, width, height);
+            const out = target.data;
+            for (let i = 0; i < out.length; i += 4) {
+                if (maskData[i + 3] < 96) {
+                    out[i] = original[i];
+                    out[i + 1] = original[i + 1];
+                    out[i + 2] = original[i + 2];
+                    out[i + 3] = 255;
+                }
+            }
+            ctx.putImageData(target, 0, 0);
+        }
+        if (settings.colorLock) matchPalette(sourceCanvas, ctx, width, height);
+        if (settings.chromaBlend === "color" || settings.chromaBlend === "luminosity") {
+            ctx.globalCompositeOperation = settings.chromaBlend;
+            ctx.drawImage(sourceCanvas, 0, 0, width, height);
+            ctx.globalCompositeOperation = "source-over";
+        }
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+        if (blob) {
+            result.displayUrl = URL.createObjectURL(blob);
+            result.refined = true;
+        }
+        resultBitmap.close?.();
+    } catch { /* keep the raw result when the browser refuses a canvas read */ }
+    return result;
+}
+
+/* Split before/after slider. */
+function renderSplit() {
+    const tab = selected();
+    const view = $("#split-view");
+    const frame = $("#result-frame");
+    if (!view || !frame) return;
+    const enabled = Boolean(tab?.split && tab.before && tab.result && tab.view === "after");
+    view.hidden = !enabled;
+    frame.classList.toggle("split-on", enabled);
+    if (!enabled) return;
+    $("#split-before").src = tab.before;
+    const value = Number(tab.splitValue ?? 50);
+    frame.style.setProperty("--split", `${value}%`);
+    $("#split-range").value = value;
+}
+function bindSplit() {
+    const range = $("#split-range");
+    if (!range) return;
+    range.addEventListener("input", event => {
+        const tab = selected();
+        if (!tab) return;
+        tab.splitValue = Number(event.target.value);
+        $("#result-frame").style.setProperty("--split", `${tab.splitValue}%`);
+    });
+    $("#split-toggle").addEventListener("click", () => {
+        const tab = selected();
+        if (!tab?.result) return;
+        tab.split = !tab.split;
+        if (tab.split) tab.view = "after";
+        render();
+        save();
+    });
+}
+
+/* SAM tap-to-mask and BiRefNet cutout via the local tools routes. */
+async function toolMask(tab, mode, point) {
+    const image = tab.images[0];
+    if (!image?.uploaded) { toast(text("Đang tải ảnh lên trước, thử lại sau vài giây.", "The image is still uploading; try again in a moment.")); return; }
+    const bitmap = tab.maskSourceBitmap || await loadBitmap(image.url);
+    const body = { image: image.uploaded };
+    if (mode === "sam") {
+        const scaleX = (bitmap?.width || tab.maskCanvas.width) / tab.maskCanvas.width;
+        const scaleY = (bitmap?.height || tab.maskCanvas.height) / tab.maskCanvas.height;
+        body.points = [{ x: Math.round(point.x * scaleX), y: Math.round(point.y * scaleY) }];
+    }
+    setTabStatus(tab, mode === "sam" ? text("SAM đang tách vật thể…", "SAM is segmenting…")
+        : text("Đang tách nền…", "Removing the background…"), "AI");
+    try {
+        const data = await postMobile(mode === "sam" ? "sam-mask" : "background-cutout", body);
+        if (!data.available) throw new Error(data.error || "tool unavailable");
+        const url = outputURL({ filename: data.filename, subfolder: data.subfolder, type: data.type });
+        const response = await fetch(url, { cache: "no-store" });
+        const maskBitmap = await createImageBitmap(await response.blob());
+        const canvas = tab.maskCanvas;
+        const temp = document.createElement("canvas");
+        temp.width = canvas.width;
+        temp.height = canvas.height;
+        const tctx = temp.getContext("2d", { willReadFrequently: true });
+        tctx.drawImage(maskBitmap, 0, 0, canvas.width, canvas.height);
+        maskBitmap.close?.();
+        const pixels = tctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const target = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
+        const out = target.data;
+        pushMaskHistory(tab);
+        for (let i = 0; i < out.length; i += 4) {
+            // The route returns white = object. rembg paints the *background*
+            // so the user can replace it; SAM adds the object to the selection.
+            const white = pixels[i] > 127;
+            if (mode === "sam" ? white : !white) {
+                out[i] = 255; out[i + 1] = 255; out[i + 2] = 255; out[i + 3] = 255;
+            }
+        }
+        canvas.getContext("2d").putImageData(target, 0, 0);
+        recountMask(tab);
+        toast(mode === "sam" ? text("Đã chọn vật thể bằng SAM.", "SAM selected the object.")
+            : text("Đã tách nền: vùng nền được tô để thay thế.", "Background removed: the background is now painted."));
+    } catch (error) {
+        toast(text(`Không chạy được công cụ: ${error.message}`, `Tool failed: ${error.message}`));
+    } finally {
+        tab.stage = "";
+        setTabStatus(tab, tab.busy ? tab.status : text("Sẵn sàng", "Ready"), tab.busy ? tab.state : "Sẵn sàng");
+        if (!tab.busy) render();
+    }
+}
+
+/* Text-to-image: a blank canvas that becomes the tab's source image. */
+function openTextToImage() {
+    if (selected()?.editMode === "text") {
+        $("#t2i-inline-prompt")?.focus();
+        return;
+    }
+    const dialog = $("#t2i-dialog");
+    if (dialog) { dialog.showModal(); $("#t2i-prompt").focus(); }
+}
+function t2iSize(ratio, budget = 768) {
+    const [a, b] = ratio.split(":").map(Number);
+    const width = Math.round(Math.sqrt(budget * budget * (a / b)) / 16) * 16;
+    const height = Math.round(Math.sqrt(budget * budget * (b / a)) / 16) * 16;
+    return [Math.max(64, width), Math.max(64, height)];
+}
+async function runTextToImage() {
+    const tab = selected();
+    if (tab.busy) return;
+    const prompt = ($("#t2i-inline-prompt")?.value || $("#t2i-prompt")?.value || "").trim();
+    if (!prompt) { toast(text("Nhập mô tả trước.", "Write a prompt first.")); return; }
+    const ratio = $("#t2i-inline-ratio")?.value || $("#t2i-ratio")?.value || "1:1";
+    if ($("#t2i-dialog")?.open) $("#t2i-dialog").close();
+    const inlineStatus = $("#t2i-inline-status");
+    if (inlineStatus) inlineStatus.textContent = text("Đang tạo ảnh từ văn bản…", "Generating from text…");
+    tab.prompt = prompt;
+    tab.mode = "combine";
+    tab.images = [];
+    tab.maskCanvas = null;
+    tab.outpaint = false;
+    tab.busy = true;
+    setTabStatus(tab, text("Đang tạo ảnh từ văn bản…", "Generating from text…"), "Đang chạy");
+    render();
+    try {
+        const [width, height] = t2iSize(ratio, tab.resolution || 768);
+        const graph = await workflow();
+        delete graph["4"];
+        if (graph["5"]?.inputs) {
+            for (const key of Object.keys(graph["5"].inputs)) {
+                if (key.startsWith("images.image_")) delete graph["5"].inputs[key];
+            }
+            graph["5"].inputs.prompt = prompt;
+        }
+        graph["30"] = { class_type: "LcimEmptyQwenLatent",
+            inputs: { width, height, batch_size: 1 } };
+        if (graph["11"]?.inputs) graph["11"].inputs.latent_image = ["30", 0];
+        if (graph["8"]?.inputs) graph["8"].inputs.noise_seed = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
+        const submission = await sendGraph(graph, tab.speed, { lcim_skip_vlm: true });
+        tab.jobId = submission.prompt_id;
+        tab.jobPrompt = prompt;
+        registerPending(tab, submission.prompt_id);
+        const result = await waitForResult(tab, submission.prompt_id);
+        const image = result.images?.[0];
+        if (!image) throw new Error("no image returned");
+        const blob = await (await fetch(outputURL(image), { cache: "no-store" })).blob();
+        const uploaded = await upload(new File([blob], `t2i-${Date.now()}.png`, { type: "image/png" }));
+        tab.images = [{ name: `t2i-${ratio}.png`, uploaded, url: inputURL(uploaded) }];
+        tab.result = null;
+        tab.percent = 100;
+        tab.busy = false;
+        tab.editMode = "manual";
+        completePending(submission.prompt_id);
+        setTabStatus(tab, text("Đã tạo ảnh nháp · chuyển sang Thủ công để tô mask.", "Draft created · switched to Manual for masking."), "Hoàn tất");
+        save();
+        render();
+    } catch (error) {
+        tab.busy = false;
+        setTabStatus(tab, `Lỗi: ${error.message}`, "Có lỗi");
+        render();
+    }
+}
+
+/* Prompt recipes derived from the local run journal. */
+function openRecipes() {
+    const dialog = $("#recipes-dialog");
+    if (!dialog) return;
+    dialog.showModal();
+    renderRecipes();
+}
+async function renderRecipes() {
+    const list = $("#recipes-list");
+    if (!list) return;
+    list.replaceChildren();
+    const status = $("#recipes-status");
+    status.textContent = text("Đang đọc nhật ký chạy…", "Reading the run journal…");
+    try {
+        const data = await responseJSON(await fetch(`/mobile/recipes?min_score=${settings.recipeScore || 80}&limit=20`, { cache: "no-store" }));
+        const recipes = data.recipes || [];
+        status.textContent = recipes.length
+            ? text(`${recipes.length} công thức đạt ≥ ${data.min_score} điểm.`, `${recipes.length} recipes scored ≥ ${data.min_score}.`)
+            : text("Chưa có lượt chạy nào đạt ngưỡng. Hãy chạy và đánh giá vài ảnh trước.", "No run reached the threshold yet. Run and review a few images first.");
+        for (const recipe of recipes) {
+            const item = document.createElement("div");
+            item.className = "recipe";
+            const title = document.createElement("strong");
+            title.textContent = `${recipe.score}/100 · denoise ${recipe.denoise}%${recipe.structure ? " · lock" : ""}`;
+            const copy = document.createElement("p");
+            copy.textContent = recipe.prompt.slice(0, 220);
+            const apply = document.createElement("button");
+            apply.type = "button";
+            apply.className = "action";
+            apply.textContent = text("Áp dụng", "Apply");
+            apply.addEventListener("click", () => {
+                const tab = selected();
+                tab.prompt = recipe.prompt;
+                tab.denoise = recipe.denoise;
+                tab.structure = Boolean(recipe.structure);
+                tab.subject = Boolean(recipe.subject);
+                if (recipe.speed && recipe.speed !== "max") tab.speed = recipe.speed;
+                save();
+                render();
+                $("#recipes-dialog").close();
+                toast(text("Đã áp dụng công thức.", "Recipe applied."));
+            });
+            item.append(title, copy, apply);
+            list.append(item);
+        }
+    } catch (error) {
+        status.textContent = text(`Không đọc được nhật ký: ${error.message}`, `Could not read the journal: ${error.message}`);
+    }
+}
+
+/* Confirmation sheet for settings that change privacy or cost. */
+let confirmResolve = null;
+function confirmAction({ title, body, detail, label = "Xác nhận", tone = "primary" }) {
+    const dialog = $("#confirm-dialog");
+    if (!dialog) return Promise.resolve(window.confirm(body));
+    $("#confirm-title").textContent = title || text("Xác nhận", "Confirm");
+    $("#confirm-body").textContent = body || "";
+    $("#confirm-detail").textContent = detail || "";
+    $("#confirm-detail").hidden = !detail;
+    const ok = $("#confirm-ok");
+    ok.textContent = label;
+    ok.className = tone === "danger" ? "run danger" : "run";
+    dialog.showModal();
+    return new Promise(resolve => { confirmResolve = resolve; });
+}
+function resolveConfirm(value) {
+    const dialog = $("#confirm-dialog");
+    if (dialog?.open) dialog.close();
+    if (confirmResolve) { confirmResolve(value); confirmResolve = null; }
+}
+
+/* Outbound request audit: everything is same-origin by design. */
+const networkLog = [];
+function installNetworkAudit() {
+    if (typeof window.fetch !== "function") return;
+    const baseFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+        let absolute = null;
+        try { absolute = new URL(typeof input === "string" ? input : input?.url || "", location.href); } catch { }
+        if (absolute) {
+            const entry = { at: Date.now(), host: absolute.host,
+                path: absolute.pathname + absolute.search, local: absolute.origin === location.origin };
+            if (settings.networkLog) {
+                networkLog.unshift(entry);
+                if (networkLog.length > 80) networkLog.pop();
+            }
+            if (settings.offlineMode && !entry.local) {
+                return Promise.reject(new Error("Offline mode blocks external requests"));
+            }
+        }
+        return baseFetch(input, init);
+    };
+}
+function renderNetworkLog() {
+    const list = $("#network-log");
+    if (!list) return;
+    list.replaceChildren();
+    const external = networkLog.filter(item => !item.local).length;
+    $("#network-summary").textContent = networkLog.length
+        ? text(`${networkLog.length} yêu cầu gần nhất · ${external} ra ngoài máy`, `${networkLog.length} recent requests · ${external} off-device`)
+        : text("Chưa có yêu cầu mạng nào được ghi.", "No network request recorded yet.");
+    for (const item of networkLog.slice(0, 20)) {
+        const row = document.createElement("li");
+        row.textContent = `${item.local ? "local" : "EXTERNAL"} · ${item.host}${item.path}`;
+        if (!item.local) row.className = "external";
+        list.append(row);
+    }
+}
+
+/* Hardware tier: apply the recommended defaults once, then leave the user alone. */
+function applyHardwareTier(config) {
+    const hardware = config?.hardware;
+    const state = $("#tier-state");
+    if (!hardware) return;
+    if (state) {
+        state.textContent = hardware.vram_total_gb
+            ? `${hardware.label} · ${hardware.vram_total_gb} GB VRAM · ${text("gợi ý", "suggested")} ${hardware.resolution} px`
+            : text("Không đọc được VRAM; giữ mặc định an toàn.", "VRAM unknown; keeping safe defaults.");
+    }
+    if (settings.hardwareTier === "manual" || settings.tierApplied) return;
+    settings.resolution = Math.max(512, Math.min(1024, hardware.resolution || settings.resolution));
+    settings.speed = hardware.speed === "fast" ? "fast" : "balanced";
+    settings.tierApplied = true;
+    saveSettings();
+    for (const tab of tabs) {
+        tab.resolution = settings.resolution;
+        tab.speed = settings.speed;
+    }
+    save();
+    render();
+}
+
+/* VRAM handshake: drop the Ollama model before ComfyUI needs the whole card. */
+async function releaseVram() {
+    if (settings.vramHandshake === false) return null;
+    try {
+        return await postMobile("vram/release", {});
+    } catch { return null; }
+}
+
+
 $("#add-tab").addEventListener("click", () => {
     storeEditor();
     const tab = newTab();
@@ -4605,7 +5538,7 @@ $("#download").addEventListener("click", event => {
     const quality = settings.exportQuality;
     if (format === "png" && /\.png$/i.test(selected()?.result?.filename || "")) {
         const anchor = document.createElement("a");
-        anchor.href = selected().result.url;
+        anchor.href = selected().result.displayUrl || selected().result.url;
         anchor.download = selected().result.filename;
         document.body.append(anchor);
         anchor.click();
@@ -4647,6 +5580,7 @@ const EDIT_MODE_INFO = {
     manual: { letter: "M", vi: "Thủ công", en: "Manual" },
     direct: { letter: "D", vi: "Trực tiếp", en: "Direct" },
     auto: { letter: "A", vi: "Tự động", en: "Automatic" },
+    text: { letter: "T", vi: "Tạo ảnh từ văn bản", en: "Text-to-Image" },
 };
 function renderEditMode(tab) {
     const mode = tab.editMode || "manual";
@@ -4739,6 +5673,7 @@ function bindUpgrade() {
         if (note && tab.editMode !== "auto") note.hidden = true;
         cancelForecast();
         save(); render(); scheduleForecast();
+        if (mode === "text") setTimeout(() => $("#t2i-inline-prompt")?.focus(), 80);
     };
     bindSheet("#edit-mode-dialog", "#edit-mode", ["#edit-mode-close"]);
     document.querySelectorAll("[data-edit-choice]").forEach(button =>
@@ -4818,11 +5753,210 @@ function bindUpgrade() {
 }
 
 /* ---------- Boot ---------- */
+async function deleteInputs(images) {
+    const names = (images || []).map(image => image?.uploaded).filter(Boolean);
+    if (!names.length) return;
+    try { await postMobile("maintenance/cleanup", { hours: 0, names }); } catch { }
+}
+
+function bindV103() {
+    installNetworkAudit();
+    bindSplit();
+    $("#set-tier")?.addEventListener("change", event => {
+        settings.hardwareTier = event.target.value;
+        if (event.target.value === "auto") settings.tierApplied = false;
+        saveSettings();
+        if (event.target.value === "auto") loadServerConfig();
+    });
+    const privacyToggle = (id, key, vi, en, bodyVi, bodyEn) => {
+        $(id)?.addEventListener("change", async event => {
+            const next = event.target.checked;
+            if (settings.confirmChanges !== false && !E2E) {
+                const ok = await confirmAction({
+                    title: text(vi, en),
+                    body: language === "vi" ? bodyVi : language === "zh" ? zhText(bodyEn) : bodyEn,
+                    label: text("Xác nhận", "Confirm"), tone: "danger",
+                });
+                if (!ok) { event.target.checked = !next; return; }
+            }
+            settings[key] = next;
+            saveSettings();
+            applyPreferences();
+            if (key === "maskDraft" && !next) for (const tab of tabs) deleteMaskDraft(tab);
+        });
+    };
+    privacyToggle("#set-no-prompt-log", "noPromptLog",
+        "Không ghi prompt vào nhật ký", "Do not write prompts to the journal",
+        "Lượt chạy vẫn lưu thời gian, thiết lập và điểm đánh giá; nội dung prompt được thay bằng [hidden]. Ảnh vẫn không rời máy.",
+        "Runs keep timing, settings and review scores; the prompt text becomes [hidden]. Images never leave this machine either way.");
+    privacyToggle("#set-auto-delete", "autoDeleteInputs",
+        "Tự xóa ảnh đầu vào sau khi chạy", "Delete uploaded inputs after a run",
+        "Editor xóa bản sao nó đã tải lên máy chủ sau khi lưu kết quả. Tệp gốc trên máy bạn không bị đụng tới.",
+        "The editor deletes its own uploaded copies once a result is saved. Your original file on disk is untouched.");
+    privacyToggle("#set-mask-draft", "maskDraft",
+        "Lưu nháp mask trong trình duyệt", "Keep mask drafts in this browser",
+        "Lưu vùng đã tô vào IndexedDB để reload không mất. Tắt sẽ xóa các nháp đang có.",
+        "Saves the painted area to IndexedDB so a reload does not lose it. Turning it off deletes existing drafts.");
+    privacyToggle("#set-offline", "offlineMode",
+        "Chế độ ngoại tuyến", "Offline mode",
+        "Chặn mọi yêu cầu rời khỏi thiết bị này. Ứng dụng vốn chỉ nói chuyện với ComfyUI và Ollama cục bộ.",
+        "Blocks every request that would leave this device. The app already only talks to the local ComfyUI and Ollama servers.");
+    $("#cleanup-temp")?.addEventListener("click", async () => {
+        try {
+            const data = await postMobile("maintenance/cleanup", { hours: 24 });
+            toast(text(`Đã xóa ${data.removed} file tạm, giải phóng ${(data.freed_bytes / 1048576).toFixed(1)} MB.`,
+                `Removed ${data.removed} temp files, freed ${(data.freed_bytes / 1048576).toFixed(1)} MB.`));
+        } catch (error) { toast(text(`Không dọn được: ${error.message}`, `Cleanup failed: ${error.message}`)); }
+    });
+    $("#purge-data")?.addEventListener("click", async () => {
+        const ok = await confirmAction({
+            title: text("Xóa toàn bộ lịch sử và dữ liệu tạm?", "Delete all history and temporary data?"),
+            body: text("Sẽ xóa nhật ký chạy, báo cáo lỗi, file ảnh tạm editor đã tải lên máy chủ, nháp mask trong IndexedDB và các tab đã lưu trong trình duyệt này. Ảnh gốc trên máy bạn không bị xóa.",
+                "This removes the run journal, issue reports, editor temp uploads on the server, mask drafts in IndexedDB and the saved tabs in this browser. Your own files on disk are not touched."),
+            detail: text("Không thể hoàn tác.", "This cannot be undone."),
+            label: text("Xóa hết", "Delete all"), tone: "danger",
+        });
+        if (!ok) return;
+        try { await postMobile("privacy/purge", { scope: "all" }); } catch { }
+        try { const db = await maskDB(); const tx = db.transaction(MASK_STORE, "readwrite"); tx.objectStore(MASK_STORE).clear(); } catch { }
+        sessionStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(PENDING_KEY);
+        toast(text("Đã xóa lịch sử và dữ liệu tạm.", "History and temporary data cleared."));
+        setTimeout(() => location.reload(), 700);
+    });
+    const commitControl = value => {
+        const clean = Math.max(10, Math.min(120, Math.round(Number(value) || 55)));
+        settings.controlStrength = clean / 100;
+        saveSettings();
+        $("#control-strength").value = clean;
+        $("#control-strength-number").value = clean;
+    };
+    $("#control-strength")?.addEventListener("input", event => commitControl(event.target.value));
+    $("#control-strength-number")?.addEventListener("change", event => commitControl(event.target.value));
+    $("#color-lock")?.addEventListener("change", event => {
+        settings.colorLock = event.target.checked;
+        saveSettings();
+        toast(settings.colorLock
+            ? text("Giữ bảng màu gốc: bật.", "Keep original palette: on.")
+            : text("Giữ bảng màu gốc: tắt.", "Keep original palette: off."));
+    });
+    $("#chroma-blend")?.addEventListener("change", event => {
+        settings.chromaBlend = event.target.value;
+        saveSettings();
+    });
+    $("#mask-snap-quick")?.addEventListener("click", () => {
+        settings.maskSnap = settings.maskSnap === false;
+        saveSettings();
+        const checkbox = $("#mask-snap");
+        if (checkbox) checkbox.checked = settings.maskSnap !== false;
+        $("#mask-snap-quick").setAttribute("aria-pressed", String(settings.maskSnap !== false));
+        toast(settings.maskSnap ? text("Bám biên: bật", "Edge snap: on") : text("Bám biên: tắt tạm thời", "Edge snap: off"));
+    });
+    $("#bg-file")?.addEventListener("change", event => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (file) chooseAppBackground(file);
+    });
+    $("#bg-remove")?.addEventListener("click", removeAppBackground);
+    $("#set-app-bg")?.addEventListener("change", event => {
+        settings.appBg = event.target.checked;
+        saveSettings();
+        applyAppBackground();
+    });
+    const commitBg = (id, key) => {
+        const range = $(id);
+        const number = $(`${id}-number`);
+        const apply = value => {
+            const min = Number(range?.min || 0);
+            const max = Number(range?.max || 100);
+            const clean = Math.max(min, Math.min(max, Math.round(Number(value) || 0)));
+            settings[key] = clean;
+            saveSettings();
+            if (range) range.value = clean;
+            if (number) number.value = clean;
+            applyAppBackground();
+        };
+        range?.addEventListener("input", event => apply(event.target.value));
+        number?.addEventListener("change", event => apply(event.target.value));
+    };
+    commitBg("#set-bg-opacity", "bgOpacity");
+    commitBg("#set-bg-blur", "bgBlur");
+    commitBg("#set-bg-dim", "bgDim");
+    commitBg("#set-bg-x", "bgX");
+    commitBg("#set-bg-y", "bgY");
+    commitBg("#set-bg-zoom", "bgZoom");
+    $("#set-bg-fit")?.addEventListener("change", event => {
+        settings.bgFit = event.target.value;
+        saveSettings();
+        applyAppBackground();
+    });
+    $("#set-bg-position")?.addEventListener("change", event => {
+        settings.bgPosition = event.target.value;
+        saveSettings();
+        applyAppBackground();
+    });
+    $("#set-bg-scroll")?.addEventListener("change", event => {
+        settings.bgScroll = event.target.checked;
+        saveSettings();
+        applyAppBackground();
+    });
+    $("#bg-reset")?.addEventListener("click", () => {
+        settings.bgOpacity = DEFAULT_SETTINGS.bgOpacity;
+        settings.bgBlur = DEFAULT_SETTINGS.bgBlur;
+        settings.bgDim = DEFAULT_SETTINGS.bgDim;
+        settings.bgFit = DEFAULT_SETTINGS.bgFit;
+        settings.bgPosition = DEFAULT_SETTINGS.bgPosition;
+        settings.bgScroll = DEFAULT_SETTINGS.bgScroll;
+        settings.bgX = DEFAULT_SETTINGS.bgX;
+        settings.bgY = DEFAULT_SETTINGS.bgY;
+        settings.bgZoom = DEFAULT_SETTINGS.bgZoom;
+        saveSettings();
+        applyAppBackground();
+        renderSettings();
+        toast(text("Đã đặt lại điều chỉnh hình nền.", "Background adjustments reset."));
+    });
+    $("#t2i-open")?.addEventListener("click", openTextToImage);
+    $("#t2i-inline-run")?.addEventListener("click", runTextToImage);
+    $("#t2i-close")?.addEventListener("click", () => $("#t2i-dialog").close());
+    $("#t2i-run")?.addEventListener("click", runTextToImage);
+    $("#recipes-open")?.addEventListener("click", openRecipes);
+    $("#recipes-close")?.addEventListener("click", () => $("#recipes-dialog").close());
+    $("#recipes-done")?.addEventListener("click", () => $("#recipes-dialog").close());
+    $("#confirm-ok")?.addEventListener("click", () => resolveConfirm(true));
+    $("#confirm-cancel")?.addEventListener("click", () => resolveConfirm(false));
+    $("#confirm-dialog")?.addEventListener("cancel", event => { event.preventDefault(); resolveConfirm(false); });
+    $("#confirm-dialog")?.addEventListener("click", event => {
+        if (event.target === $("#confirm-dialog")) resolveConfirm(false);
+    });
+    $("#bg-ai")?.addEventListener("click", async () => {
+        const tab = selected();
+        if (!tab || tab.busy || !tab.images.length) {
+            toast(text("Thêm ảnh gốc trước khi tách nền.", "Add a source image before removing the background."));
+            return;
+        }
+        tab.mode = "combine";
+        await ensureMaskCanvas(tab);
+        if (!tab.maskCanvas) return;
+        await toolMask(tab, "background");
+        const bg = $("#bg-replace");
+        if (bg) { bg.checked = true; tab.bgReplace = true; save(); renderMaskSummary(); }
+    });
+    document.querySelectorAll('.settings-nav button[data-panel="data"]').forEach(button =>
+        button.addEventListener("click", renderNetworkLog));
+    renderNetworkLog();
+}
+
 async function loadServerConfig() {
     try {
         const response = await fetch("/mobile/config", { cache: "no-store" });
         if (!response.ok) return;
         serverConfig = await response.json();
+        applyHardwareTier(serverConfig);
+        document.querySelectorAll('[data-mask-tool="sam"]').forEach(node => {
+            node.hidden = serverConfig.tools?.sam === false;
+        });
+        const bgAi = $("#bg-ai");
+        if (bgAi) bgAi.disabled = serverConfig.tools?.background_removal === false;
         renderSettings();
         renderForecast();
     } catch { }
@@ -4875,8 +6009,10 @@ async function registerServiceWorker() {
 bindSettings();
 bindMask();
 bindUpgrade();
+bindV103();
 restore();
 applyPreferences();
+loadAppBackground();
 loadServerConfig();
 refreshServerStatus();
 registerServiceWorker();

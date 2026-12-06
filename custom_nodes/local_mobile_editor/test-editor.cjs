@@ -223,15 +223,17 @@ async function main() {
             events.length = 0;
             await send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 2, mobile: viewport.width < 800 });
             await evaluate("window.__oldEditorDocument = true");
-            await send("Page.navigate", { url: `${BASE}/mobile` });
+            await send("Page.navigate", { url: `${BASE}/mobile?e2e=1` });
             await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')");
             await evaluate("sessionStorage.clear(); localStorage.clear(); window.__oldEditorDocument = true");
             await send("Page.reload");
             await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')");
+            assert((await evaluate("document.documentElement.lang")) === "en", "default language is not English");
 
             // Settings: language + theme, persisted across reload.
             await click("#settings-open");
             await waitFor("document.querySelector('#settings-dialog').open");
+            assert(await evaluate("Boolean(document.querySelector('#bg-file') && document.querySelector('#set-bg-zoom') && document.querySelector('#bg-reset'))"), "background controls missing");
             await click('[data-language="en"]');
             await click('[data-theme="dark"]');
             assert((await evaluate("document.documentElement.lang")) === "en", "language did not switch");
@@ -250,6 +252,18 @@ async function main() {
             await click('[data-language="vi"]');
             await click('[data-theme="light"]');
             await click("#settings-done");
+
+            await click("#edit-mode");
+            await waitFor("document.querySelector('#edit-mode-dialog').open");
+            await click('[data-edit-choice="text"]');
+            assert((await evaluate("document.querySelector('#edit-mode').textContent")) === "T", "text-to-image badge did not switch");
+            assert((await evaluate("getComputedStyle(document.querySelector('#source-section')).display")) === "none", "text-to-image did not hide the source card");
+            assert((await evaluate("getComputedStyle(document.querySelector('#t2i-inline')).display")) !== "none", "text-to-image inline panel missing");
+            await click("#edit-mode");
+            await waitFor("document.querySelector('#edit-mode-dialog').open");
+            await click('[data-edit-choice="manual"]');
+            assert((await evaluate("document.querySelector('#edit-mode').textContent")) === "M", "manual mode did not return");
+            assert((await evaluate("getComputedStyle(document.querySelector('#source-section')).display")) !== "none", "manual mode did not restore the source card");
 
             assert((await evaluate("document.querySelector('#resolution-number').value")) === "768", "default resolution changed");
             assert((await evaluate("document.querySelector('[data-mode=\"sequence\"]').getAttribute('aria-pressed')")) === "true", "sequence not default");
@@ -478,7 +492,8 @@ async function main() {
                 // Result selection + language switch localizes stored status.
                 await evaluate("document.querySelector('#result-list .result-item').click()");
                 const href = await evaluate("document.querySelector('#download').getAttribute('href')");
-                assert(decodeURIComponent(href).includes(fixture), `download href: ${href}`);
+                assert(href.startsWith("blob:") || decodeURIComponent(href).includes(fixture), `download href: ${href}`);
+                assert((await evaluate("document.querySelector('#download').download")).length > 0, "download filename missing");
                 await click("#settings-open");
                 await click('[data-language="en"]');
                 await click("#settings-done");

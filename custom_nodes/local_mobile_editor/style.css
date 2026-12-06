@@ -72,6 +72,62 @@ html[data-theme="dark"] {
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 280px; background: var(--bg); }
+
+/* User background: a fixed layer behind the app, with a readability overlay.
+   The image itself is a Blob URL from IndexedDB, never a server upload. */
+html { background: var(--bg); }
+body { position: relative; }
+body.has-app-bg { background: transparent; }
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+body::before {
+  background-image: var(--app-bg-image, none);
+  background-size: var(--app-bg-size, cover);
+  background-position: var(--app-bg-position, center);
+  background-repeat: var(--app-bg-repeat, no-repeat);
+  opacity: var(--app-bg-opacity, .55);
+  filter: blur(var(--app-bg-blur, 0px));
+  transform: translate(var(--app-bg-x, 0%), var(--app-bg-y, 0%)) scale(var(--app-bg-zoom, 1));
+  transform-origin: center;
+}
+body::after {
+  background: var(--bg);
+  opacity: var(--app-bg-dim, .35);
+}
+body.app-bg-scroll::before,
+body.app-bg-scroll::after { position: absolute; min-height: 100%; }
+body.has-app-bg .settings-sheet,
+body.has-app-bg .sheet {
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(12px);
+}
+.app-bg-preview {
+  height: 112px;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-2);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.app-bg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+
+/* Text-to-Image is a first-class editing mode: the source/mask/request cards
+   are hidden and the blank-canvas controls take their place. */
+.t2i-inline { display: none; }
+body[data-edit-mode="text"] .t2i-inline { display: block; }
+body[data-edit-mode="text"] #source-section,
+body[data-edit-mode="text"] #mask-section,
+body[data-edit-mode="text"] #request-section,
+body[data-edit-mode="text"] .submit-bar { display: none; }
+.t2i-inline .run { width: 100%; margin-top: 10px; }
 button, input, textarea { font: inherit; }
 button, a, label, summary { touch-action: manipulation; }
 button { cursor: pointer; }
@@ -1795,3 +1851,17 @@ body.has-result .layout { padding-bottom: 450px; }
   #tips-text { font-size: 11.5px; }
   .quality-actions { position: sticky; bottom: 0; }
 }
+/* ---------- v1.0.3: split compare, recipes, privacy audit ---------- */
+.result-frame { position: relative; }
+.split-view { position: absolute; inset: 0; }
+.split-view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; clip-path: inset(0 calc(100% - var(--split, 50%)) 0 0); }
+.split-line { position: absolute; top: 0; bottom: 0; left: var(--split, 50%); width: 2px; margin-left: -1px; background: var(--primary); box-shadow: 0 0 0 1px rgba(0,0,0,.25); pointer-events: none; }
+#split-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: col-resize; }
+.compare button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground, #fff); }
+.sheet.narrow { max-width: 460px; }
+.recipes-list { display: grid; gap: 10px; max-height: 55vh; overflow-y: auto; }
+.recipe { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; display: grid; gap: 6px; background: var(--surface); }
+.recipe p { margin: 0; color: var(--muted); font-size: .9em; }
+.network-log { list-style: none; margin: 6px 0 0; padding: 0; max-height: 160px; overflow-y: auto; font: .8em/1.5 var(--font-mono, monospace); color: var(--muted); overflow-wrap: anywhere; }
+.network-log li.external { color: var(--danger, #c0392b); font-weight: 600; }
+#bg-ai { margin-top: 8px; }

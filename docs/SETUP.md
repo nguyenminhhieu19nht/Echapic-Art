@@ -1,353 +1,443 @@
-# Cài đặt, kết nối và xử lý lỗi / Setup, connection and troubleshooting
+# Setup, connection and troubleshooting
 
-Tài liệu này đi kèm **Echapic Art v1.0.2**. Đọc [`../README.md`](../README.md) trước để hiểu sản phẩm và tính năng.
+**Echapic Art v1.0.3.** Tested on Windows 11, Intel i5-12450H, RTX 3050 Laptop 6 GB, 16 GB RAM, ComfyUI 0.45.0, Edge. Other GPUs/drivers may need a lower resolution.
 
-> **Mẹo:** nếu bạn không quen PowerShell/ComfyUI, hãy mở thư mục repo bằng một AI agent (OpenCode, Claude Code, Cursor…) và dán mục 10 của `UPGRADE-PLAN.md`. Agent có thể đọc repo, chạy script và kiểm tra log; bạn vẫn nên tự xác nhận lệnh xóa hoặc tải model.
+[English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 
 ---
 
-## 1. Yêu cầu hệ thống
+## English
 
-| Mục | Tối thiểu | Khuyến nghị |
+### 1. Requirements
+
+| Item | Minimum | Recommended |
 |---|---|---|
-| Hệ điều hành | Windows 10/11 64-bit | Windows 11 |
-| GPU | NVIDIA, driver hỗ trợ CUDA 12.6 | RTX 3060 12 GB trở lên |
-| VRAM | 6 GB (đã kiểm thử) | 8–12 GB |
+| OS | Windows 10/11 64-bit | Windows 11 |
+| GPU | NVIDIA, CUDA 12.6 driver | RTX 3060 12 GB or better |
+| VRAM | 6 GB (tested) | 8–12 GB |
 | RAM | 16 GB | 32 GB |
-| Ổ trống | 40 GB | 50 GB trở lên |
-| Trình duyệt | Edge/Chrome | Edge |
-| Internet | Cần khi tải model | Không cần sau khi tải đủ |
+| Free disk | 40 GB | 50 GB+ (models are ~25 GB) |
+| Browser | Edge or Chrome | Edge |
+| Internet | For the first install and model download | Not needed after setup |
 
-**Đã kiểm thử thực tế:** Windows 11, Intel i5-12450H, RTX 3050 Laptop 6 GB, 16 GB RAM, ComfyUI 0.45.0, Edge. Cấu hình khác có thể cần giảm độ phân giải hoặc số ảnh tham chiếu.
-
----
-
-## 2. Cài đặt nhanh
+### 2. Quick install (Windows)
 
 ```powershell
 git clone https://github.com/nguyenminhhieu19nht/Echapic-Art.git
 cd Echapic-Art
-.\install-local.ps1
-.\prepare-runtime.ps1
+.\install-local.ps1                 # ComfyUI + Qwen turbo/base + VAE + text encoder
+.\prepare-runtime.ps1               # extract the portable runtime and verify CUDA
+.\scripts\fetch-models.ps1 -Model all   # SAM 3.1 + BiRefNet + ControlNet
 robocopy "custom_nodes\local_mobile_editor" `
          "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_mobile_editor" /E /XD __pycache__ data test-output
 robocopy "custom_nodes\local_clipboard" `
          "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_clipboard" /E /XD __pycache__
-.\Mo-ComfyUI.bat
-```
-
-Nếu PowerShell chặn script:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-```
-
-Không chạy `install-local.ps1` bằng quyền Administrator trừ khi thư mục yêu cầu. Không cài Python hệ thống, không `pip install torch` từ môi trường khác.
-
----
-
-## 3. Tải ComfyUI và model
-
-### 3.1 Chạy installer
-
-```powershell
-.\install-local.ps1
-```
-
-Script thực hiện:
-
-1. Tải metadata release ComfyUI v0.45.0.
-2. Tải `ComfyUI_windows_portable_nvidia_cu126.7z` (~1,96 GB).
-3. Tải ba model bắt buộc từ Hugging Face.
-4. Kiểm tra kích thước và SHA256.
-5. Ghi log vào `logs/install.log`.
-
-Tải lại gián đoạn: chạy lại cùng lệnh. `curl` tiếp tục từ file dở. Không chạy hai installer cùng lúc.
-
-### 3.2 Thêm model base (tùy chọn)
-
-Chế độ **Tối đa / Maximum** cần model base:
-
-```powershell
-.\install-local.ps1 -WithBaseModel
-```
-
-File: `qwen_image_2.1_int8_convrot.safetensors` (~6,76 GiB). Không có file này, editor tự quay về Turbo 12 bước.
-
-### 3.3 Kiểm tra model
-
-```powershell
-Get-ChildItem ComfyUI_windows_portable\ComfyUI\models\diffusion_models
-Get-ChildItem ComfyUI_windows_portable\ComfyUI\models\text_encoders
-Get-ChildItem ComfyUI_windows_portable\ComfyUI\models\vae
-```
-
-Kích thước đúng:
-
-| File | Byte |
-|---|---:|
-| `qwen_image_2.1_turbo_int8_convrot.safetensors` | 7.256.787.829 |
-| `qwen_image_2.1_int8_convrot.safetensors` | 7.256.783.064 |
-| `qwen3vl_8b_int8_convrot.safetensors` | 9.350.798.360 |
-| `qwen_image_2.1_vae_bf16.safetensors` | 675.509.688 |
-
-File đang tải dở không dùng được. Chỉ tiếp tục khi SHA256 khớp.
-
----
-
-## 4. Giải nén runtime
-
-```powershell
-.\prepare-runtime.ps1
-```
-
-Script:
-
-1. Kiểm tra SHA256 của `downloads/7zr.exe`.
-2. Chờ file 7z đủ dung lượng.
-3. Giải nén vào `ComfyUI_windows_portable/`.
-4. Chạy Python nhúng để kiểm tra PyTorch/CUDA và GPU.
-
-Kết quả mong đợi có `TORCH ... CUDA ... AVAILABLE True` và tên GPU.
-
-Nếu lỗi CUDA:
-
-- Kiểm tra `nvidia-smi`.
-- Cập nhật driver NVIDIA (CUDA 12.6 vẫn dùng driver mới hơn).
-- Không cài lại torch từ Python hệ thống.
-- Không đổi sang CUDA 13 nếu chưa có driver R580+.
-
----
-
-## 5. Chép custom node
-
-```powershell
-robocopy "custom_nodes\local_mobile_editor" `
-         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_mobile_editor" /E /XD __pycache__ data test-output
-
-robocopy "custom_nodes\local_clipboard" `
-         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_clipboard" /E /XD __pycache__
-```
-
-Sau khi sửa code trong repo, luôn chép lại và khởi động lại ComfyUI. Nếu không, server vẫn chạy bản cũ.
-
-Kiểm tra node đã nạp:
-
-```powershell
-Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8188/mobile/config |
-  Select-Object -ExpandProperty Content
-```
-
-Kỳ vọng có `vlm_enabled`, `forecast`, `mask`, `journal`, `report_categories`.
-
----
-
-## 6. Ollama và VLM (tùy chọn)
-
-VLM giúp phân tích ảnh, lập kế hoạch, dự đoán và đánh giá kết quả. Không có VLM, editor vẫn chạy nhưng bỏ qua các bước này.
-
-1. Cài [Ollama](https://ollama.com/).
-2. Tải model vision:
-
-   ```powershell
-   ollama pull qwen2.5vl:3b
-   ```
-
-3. Kiểm tra:
-
-   ```powershell
-   Invoke-RestMethod http://127.0.0.1:11434/api/tags
-   ```
-
-4. Nếu dùng model/endpoint khác:
-
-   ```powershell
-   $env:LCIM_VLM_BASE_URL = "http://127.0.0.1:11434/v1"
-   $env:LCIM_VLM_MODEL = "qwen2.5vl:3b"
-   $env:LCIM_VLM_API_KEY = ""
-   ```
-
-5. Tắt VLM:
-
-   ```powershell
-   $env:LCIM_VLM_ENABLED = "0"
-   ```
-
-Lưu ý VRAM: VLM và Qwen dùng chung GPU. Trên 6 GB, để `LCIM_VLM_KEEP_ALIVE=0s` (mặc định) để Ollama nhả VRAM sau mỗi lần gọi. Nếu đủ VRAM, đặt `5m` để giảm thời gian nạp.
-
----
-
-## 7. Khởi động
-
-### 7.1 Một nút
-
-```powershell
-.\Mo-ComfyUI.bat
-```
-
-- Nếu server chưa chạy: khởi động nền, ghi log vào `logs/server-*.log`, đợi tối đa 180 giây.
-- Nếu server đã chạy: mở Edge ngay.
-- Nếu cổng 8188 bị chiếm bởi chương trình khác: báo lỗi, không mở server thứ hai.
-
-### 7.2 Hai bước
-
-```powershell
 .\Start-ComfyUI.bat
 ```
 
-Giữ cửa sổ này mở. Sau đó:
+Open `http://127.0.0.1:8188/mobile`. The native ComfyUI graph is at `http://127.0.0.1:8188/`.
+
+If PowerShell blocks the scripts:
 
 ```powershell
-.\Open-ComfyUI-Edge.bat
+Set-ExecutionPolicy -Scope Process Bypass
 ```
 
-### 7.3 Địa chỉ
+### 3. Models
 
-| Trang | URL |
-|---|---|
-| Editor | `http://127.0.0.1:8188/mobile` |
-| Editor alias | `http://127.0.0.1:8188/editor` |
-| ComfyUI gốc | `http://127.0.0.1:8188/` |
+| File | Size | Folder | Source |
+|---|---:|---|---|
+| `qwen_image_2.1_turbo_int8_convrot.safetensors` | 6.76 GiB | `models/diffusion_models` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen_image_2.1_int8_convrot.safetensors` (optional) | 6.76 GiB | `models/diffusion_models` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen3vl_8b_int8_convrot.safetensors` | 8.71 GiB | `models/text_encoders` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen_image_2.1_vae_bf16.safetensors` | 0.63 GiB | `models/vae` | Comfy-Org/Qwen-Image-2.1 |
+| `sam3.1_multiplex_fp16.safetensors` | 1.67 GB | `models/diffusion_models` | Comfy-Org/sam3.1 |
+| `birefnet.safetensors` | 424 MB | `models/background_removal` | Comfy-Org/BiRefNet |
+| `qwen_image_canny_diffsynth_controlnet.safetensors` | 2.16 GB | `models/model_patches` | Comfy-Org/Qwen-Image-DiffSynth-ControlNets |
 
-Tắt server: đóng cửa sổ hoặc `Ctrl+C`. Đóng tab trình duyệt không tắt server.
+`scripts/fetch-models.ps1` supports `-Model sam|birefnet|controlnet|all`, checks the expected byte size, resumes with `.part` files and moves them into place. SAM is placed in `models/diffusion_models` because the editor loads it with `UNETLoader`; the official Hugging Face file lives under `checkpoints/`.
 
----
+ControlNet is installed but **disabled** (`controlnet_ready: false`) because of the ComfyUI 0.45.0 `Wan21` 5D/4D bug. Keep the file for the next ComfyUI release.
 
-## 8. Kết nối máy tính với máy chủ
-
-### 8.1 Cùng máy
-
-```text
-http://127.0.0.1:8188/mobile
-```
-
-Server chỉ nghe `127.0.0.1`. Đây là mặc định an toàn.
-
-### 8.2 Điện thoại / máy khác qua Tailscale
-
-Không dùng `--listen 0.0.0.0`, không mở port router, không bật Funnel.
-
-1. Cài Tailscale trên máy tính và điện thoại.
-2. Đăng nhập cùng một tài khoản/tailnet.
-3. Trên máy tính:
-
-   ```powershell
-   tailscale status
-   tailscale serve --bg --https=443 http://127.0.0.1:8188
-   tailscale serve status
-   ```
-
-4. Trên điện thoại, bật Tailscale, mở URL HTTPS trong `serve status` + `/mobile`.
-5. Tắt khi không dùng:
-
-   ```powershell
-   tailscale serve --https=443 off
-   ```
-
-Kiểm tra an toàn:
-
-```powershell
-tailscale serve status --json
-```
-
-Không được có `AllowFunnel` bật. Nếu có dịch vụ khác dùng cổng 443, script `remote-access/remote-control.py` sẽ dừng để tránh ghi đè.
-
-### 8.3 Vì sao không dùng LAN IP?
-
-Server bind `127.0.0.1` để tránh lộ ComfyUI (có quyền đọc/ghi file và dùng GPU) ra mạng LAN. Tailscale cung cấp HTTPS, xác thực thiết bị và mã hóa mà không cần mở firewall.
-
----
-
-## 9. Cài như app (PWA)
-
-1. Mở link `/mobile` bằng Chrome/Edge trên điện thoại.
-2. Menu → **Cài đặt ứng dụng** / **Install app**.
-3. Mở app từ màn hình chính.
-4. App vẫn cần máy chủ và Tailscale; không có chế độ offline.
-
-Nếu app đã cài báo 403 trong khi trình duyệt vẫn mở được: tải lại app sau khi cập nhật ComfyUI; kiểm tra Tailscale Android có giới hạn ứng dụng đi qua VPN không. Không tắt kiểm tra Origin/CSP.
-
----
-
-## 10. Xử lý lỗi
-
-| Hiện tượng | Nguyên nhân thường gặp | Cách xử lý |
-|---|---|---|
-| `Port 8188 is occupied` | Có server khác đang chạy | Kiểm tra `Get-NetTCPConnection -LocalPort 8188 -State Listen`, dừng đúng PID rồi mở lại |
-| Trang trắng / 404 | Custom node chưa chép hoặc chưa restart | Chép lại bằng robocopy, khởi động lại ComfyUI |
-| `Missing node` | Sai runtime hoặc workflow cũ | Dùng ComfyUI 0.45.0 và workflow trong `workflows/` |
-| Thiếu VRAM | Độ phân giải/ảnh tham chiếu quá lớn | Giảm resolution, bớt ảnh, dùng Turbo, đóng app khác |
-| RAM thấp / máy chậm | 16 GB không đủ cho ảnh lớn | Giảm resolution, batch 1, đóng ứng dụng nền |
-| VLM không chạy | Ollama chưa bật hoặc sai model | `ollama serve`, `ollama pull qwen2.5vl:3b`, kiểm tra `/api/tags` |
-| VLM chậm | Lần đầu nạp model | Đợi 10–25 giây; đặt `LCIM_VLM_KEEP_ALIVE=5m` nếu đủ VRAM |
-| Ảnh gần như không đổi | Denoise quá thấp, không mask | Tăng denoise ≥ 55–70%, dùng mask, bật VLM strength |
-| Ảnh bị đổi quá nhiều | Denoise cao, prompt rộng | Giảm denoise, bật khóa cấu trúc/chủ thể, mô tả rõ cần giữ |
-| Mask lệch | Ảnh đang zoom/pan | Dùng công cụ Bàn tay, nhấn đúp trả 100%, tô lại |
-| Không tải được ảnh | Mất WebSocket hoặc server lỗi | Xem `logs/server-*.stderr.log`, tải lại trang, kiểm tra `/history` |
-| Tailscale không mở | Điện thoại chưa Connected / khác tailnet | Kiểm tra `tailscale status`, đăng nhập đúng tài khoản |
-| HTTPS 403 | Proxy/app cài đặt chặn | Dùng đúng link `/mobile`, tải lại app, không tắt bảo mật |
-| CUDA lỗi | Driver cũ / CUDA 13 | Cập nhật driver; không tự thay torch |
-
-Log hữu ích:
-
-```powershell
-Get-ChildItem logs\server-*.stderr.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-Get-Content (Get-ChildItem logs\server-*.stderr.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
-```
-
----
-
-## 11. Cập nhật
-
-```powershell
-git pull
-.\prepare-runtime.ps1   # chỉ khi runtime thay đổi
-robocopy "custom_nodes\local_mobile_editor" `
-         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_mobile_editor" /E /XD __pycache__ data test-output
-```
-
-Khởi động lại ComfyUI. Không chép đè thư mục `data/` (nhật ký/báo cáo cá nhân).
-
----
-
-## 12. Gỡ cài đặt
-
-- Dừng ComfyUI và watchdog.
-- Xóa thư mục repo (bao gồm runtime và model) nếu không cần nữa.
-- Gỡ Tailscale/Ollama nếu không dùng cho việc khác.
-- Xóa dữ liệu trình duyệt của `/mobile` nếu muốn xóa cài đặt/tab đã lưu.
-
-Không xóa `ComfyUI_windows_portable/ComfyUI/output/` nếu còn ảnh muốn giữ.
-
----
-
-## English quick setup
-
-```powershell
-git clone https://github.com/nguyenminhhieu19nht/Echapic-Art.git
-cd Echapic-Art
-.\install-local.ps1
-.\prepare-runtime.ps1
-robocopy "custom_nodes\local_mobile_editor" `
-         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_mobile_editor" /E /XD __pycache__ data test-output
-robocopy "custom_nodes\local_clipboard" `
-         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_clipboard" /E /XD __pycache__
-.\Mo-ComfyUI.bat
-```
-
-Open `http://127.0.0.1:8188/mobile`. For phone access, install Tailscale on both devices and run:
-
-```powershell
-tailscale serve --bg --https=443 http://127.0.0.1:8188
-tailscale serve status
-```
-
-Then open `https://<machine>.<tailnet>.ts.net/mobile` on the phone. Do not use `--listen 0.0.0.0`, port forwarding or Funnel.
-
-Optional local VLM:
+### 4. Optional Ollama VLM
 
 ```powershell
 ollama pull qwen2.5vl:3b
 ```
 
-See the troubleshooting table above and the main [README](../README.md).
+The default endpoint is `http://127.0.0.1:11434/v1`. If Ollama is not running, the editor still works but skips VLM analysis. Before a render the editor asks Ollama to release VRAM (`keep_alive: 0`).
+
+### 5. Run and stop
+
+```powershell
+.\Start-ComfyUI.bat            # background + open Edge
+.\Start-ComfyUI-Console.bat    # visible log window for debugging
+```
+
+Stop the server by closing its window or pressing `Ctrl+C`. Closing the browser tab does not stop it.
+
+### 6. Phone access with Tailscale — read this first
+
+ComfyUI has **no login**. Anyone who can reach it can read images, submit jobs and run Python through custom nodes, which is **remote code execution** exposure.
+
+**Safe steps**
+
+1. Install Tailscale on the PC and phone and sign in to the **same account**.
+2. Start ComfyUI.
+3. In PowerShell:
+
+   ```powershell
+   tailscale serve --bg --https=443 http://127.0.0.1:8188
+   tailscale serve status
+   ```
+
+4. On the phone, open the HTTPS address from `serve status`, adding `/mobile`:
+
+   ```text
+   https://<machine>.<tailnet>.ts.net/mobile
+   ```
+
+5. Turn it off when finished:
+
+   ```powershell
+   tailscale serve --https=443 off
+   ```
+
+**Hard rules**
+
+- Never use `--listen 0.0.0.0`, never forward a router port, never run `tailscale funnel`. Keep device approval/ACLs on and run `Remote-Access-Off.bat` when finished.
+- Use Tailscale ACLs so only your devices can reach port 443; revoke unknown devices.
+- Do not install custom nodes from untrusted sources.
+- For an untrusted device, use a separate Windows user or a VM.
+- Tailscale encrypts the transport; it does not authenticate ComfyUI.
+
+### 7. macOS / Linux
+
+`launcher.py` and `install.sh` are provided as helpers for non-Windows systems. **They are not verified on macOS or Linux in this release.** The tested path is Windows Portable + `python_embeded`. On macOS/Linux, install ComfyUI and PyTorch yourself, then copy `custom_nodes/local_mobile_editor` into the ComfyUI custom nodes folder and run:
+
+```bash
+python3 launcher.py --check
+```
+
+Treat the scripts as a starting point, not a supported installer.
+
+### 8. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `Cannot reach the server` | Is ComfyUI running? Is port 8188 listening? Only one process? |
+| Model not listed | Correct folder? Restart the server; `/object_info` reads `folder_paths` each time |
+| Out of VRAM | Lower resolution to 512/768; close other tabs; stop other GPU apps |
+| Very slow run | Speed is Maximum (base 25); switch to Balanced |
+| Result barely changes | Denoise too low, or no mask; see the denoise guide |
+| SAM button hidden | `models/diffusion_models/sam3.1_multiplex_fp16.safetensors` missing |
+| Background cutout fails | `models/background_removal/birefnet.safetensors` missing |
+| ControlNet error in logs | Expected on ComfyUI 0.45.0; `controlnet_ready` is false |
+| Phone cannot connect | Tailscale connected? Same tailnet? Serve still on? |
+| Tests fail to connect | Close stale headless Edge; change `CDP_PORT`; sync the runtime |
+
+### 9. Verification commands
+
+```powershell
+C:\Users\doget\.lmstudio\.internal\utils\node.exe --check custom_nodes\local_mobile_editor\app.js
+C:\Users\doget\.lmstudio\.internal\utils\node.exe custom_nodes\local_mobile_editor\test-ui.cjs
+C:\Users\doget\.lmstudio\.internal\utils\node.exe custom_nodes\local_mobile_editor\test-editor.cjs
+.\ComfyUI_windows_portable\python_embeded\python.exe -m py_compile custom_nodes\local_mobile_editor\__init__.py custom_nodes\local_mobile_editor\tools.py custom_nodes\local_mobile_editor\records.py
+Get-NetTCPConnection -LocalPort 8188 -State Listen
+```
+
+### 10. CI note
+
+The repository token has `repo`, `gist`, `read:org` but not `workflow`, so no `.github/workflows/verify.yml` is added in v1.0.3. The commands in section 9 are the manual equivalent (`node --check` + `py_compile`).
+
+---
+
+## Tiếng Việt
+
+### 1. Yêu cầu
+
+| Mục | Tối thiểu | Khuyến nghị |
+|---|---|---|
+| Hệ điều hành | Windows 10/11 64-bit | Windows 11 |
+| GPU | NVIDIA, driver CUDA 12.6 | RTX 3060 12 GB trở lên |
+| VRAM | 6 GB (đã test) | 8–12 GB |
+| RAM | 16 GB | 32 GB |
+| Trống đĩa | 40 GB | 50 GB+ (model ~25 GB) |
+| Trình duyệt | Edge/Chrome | Edge |
+| Internet | Lần cài và tải model đầu tiên | Không cần sau khi cài |
+
+### 2. Cài nhanh (Windows)
+
+```powershell
+git clone https://github.com/nguyenminhhieu19nht/Echapic-Art.git
+cd Echapic-Art
+.\install-local.ps1
+.\prepare-runtime.ps1
+.\scripts\fetch-models.ps1 -Model all
+robocopy "custom_nodes\local_mobile_editor" `
+         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_mobile_editor" /E /XD __pycache__ data test-output
+robocopy "custom_nodes\local_clipboard" `
+         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_clipboard" /E /XD __pycache__
+.\Start-ComfyUI.bat
+```
+
+Mở `http://127.0.0.1:8188/mobile`. Giao diện node gốc: `http://127.0.0.1:8188/`.
+
+Nếu PowerShell chặn script:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+```
+
+### 3. Model
+
+| Tệp | Dung lượng | Thư mục | Nguồn |
+|---|---:|---|---|
+| `qwen_image_2.1_turbo_int8_convrot.safetensors` | 6,76 GiB | `models/diffusion_models` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen_image_2.1_int8_convrot.safetensors` (tùy chọn) | 6,76 GiB | `models/diffusion_models` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen3vl_8b_int8_convrot.safetensors` | 8,71 GiB | `models/text_encoders` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen_image_2.1_vae_bf16.safetensors` | 0,63 GiB | `models/vae` | Comfy-Org/Qwen-Image-2.1 |
+| `sam3.1_multiplex_fp16.safetensors` | 1,67 GB | `models/diffusion_models` | Comfy-Org/sam3.1 |
+| `birefnet.safetensors` | 424 MB | `models/background_removal` | Comfy-Org/BiRefNet |
+| `qwen_image_canny_diffsynth_controlnet.safetensors` | 2,16 GB | `models/model_patches` | Comfy-Org/Qwen-Image-DiffSynth-ControlNets |
+
+`scripts/fetch-models.ps1` hỗ trợ `-Model sam|birefnet|controlnet|all`, kiểm tra dung lượng, tải tiếp bằng `.part` rồi chuyển vào đúng chỗ. SAM đặt trong `models/diffusion_models` vì editor nạp bằng `UNETLoader`; file chính thức trên Hugging Face nằm dưới `checkpoints/`.
+
+ControlNet đã cài nhưng **tắt** (`controlnet_ready: false`) do lỗi `Wan21` 5D/4D của ComfyUI 0.45.0. Giữ file cho bản ComfyUI sau.
+
+### 4. Ollama VLM (tùy chọn)
+
+```powershell
+ollama pull qwen2.5vl:3b
+```
+
+Endpoint mặc định `http://127.0.0.1:11434/v1`. Nếu Ollama không chạy, editor vẫn hoạt động nhưng bỏ qua VLM. Trước khi vẽ, editor yêu cầu Ollama nhả VRAM (`keep_alive: 0`).
+
+### 5. Chạy và dừng
+
+```powershell
+.\Start-ComfyUI.bat
+.\Start-ComfyUI-Console.bat
+```
+
+Tắt bằng cách đóng cửa sổ server hoặc `Ctrl+C`. Đóng tab trình duyệt không tắt server.
+
+### 6. Truy cập điện thoại bằng Tailscale — đọc trước
+
+ComfyUI **không có đăng nhập**. Ai vào được có thể đọc ảnh, gửi job và chạy Python qua custom node — nguy cơ **RCE**.
+
+**Các bước an toàn**
+
+1. Cài Tailscale trên PC và điện thoại, đăng nhập **cùng tài khoản**.
+2. Bật ComfyUI.
+3. Trong PowerShell:
+
+   ```powershell
+   tailscale serve --bg --https=443 http://127.0.0.1:8188
+   tailscale serve status
+   ```
+
+4. Trên điện thoại, mở địa chỉ HTTPS trong `serve status`, thêm `/mobile`:
+
+   ```text
+   https://<may>.<tailnet>.ts.net/mobile
+   ```
+
+5. Tắt khi xong:
+
+   ```powershell
+   tailscale serve --https=443 off
+   ```
+
+**Quy tắc bắt buộc**
+
+- Không `--listen 0.0.0.0`, không mở cổng router, không Funnel.
+- Dùng ACL Tailscale để chỉ thiết bị của bạn vào cổng 443; thu hồi thiết bị lạ.
+- Không cài custom node không rõ nguồn.
+- Với thiết bị không tin cậy, dùng user Windows hoặc VM riêng.
+- Tailscale mã hóa đường truyền, không xác thực ComfyUI.
+
+### 7. macOS / Linux
+
+`launcher.py` và `install.sh` là script hỗ trợ, **chưa kiểm chứng trên macOS/Linux** trong bản này. Đường đã test là Windows Portable + `python_embeded`. Trên macOS/Linux, tự cài ComfyUI/PyTorch, chép `custom_nodes/local_mobile_editor` vào thư mục custom nodes rồi chạy:
+
+```bash
+python3 launcher.py --check
+```
+
+Coi script là điểm khởi đầu, không phải installer được hỗ trợ.
+
+### 8. Xử lý lỗi
+
+| Hiện tượng | Kiểm tra |
+|---|---|
+| `Cannot reach the server` | ComfyUI chạy? Cổng 8188? Chỉ một process? |
+| Không thấy model | Đúng thư mục? Khởi động lại; `/object_info` đọc `folder_paths` mỗi lần |
+| Hết VRAM | Hạ 512/768; đóng tab khác; dừng app GPU khác |
+| Chạy rất chậm | Đang ở Tối đa (base 25); chuyển Cân bằng |
+| Ảnh gần như không đổi | Denoise quá thấp hoặc không mask |
+| Nút SAM ẩn | Thiếu `models/diffusion_models/sam3.1_multiplex_fp16.safetensors` |
+| Tách nền lỗi | Thiếu `models/background_removal/birefnet.safetensors` |
+| Lỗi ControlNet trong log | Bình thường trên ComfyUI 0.45.0; `controlnet_ready` false |
+| Điện thoại không vào | Tailscale Connected? Cùng tailnet? Serve còn bật? |
+| Test không kết nối | Đóng Edge headless cũ; đổi `CDP_PORT`; sync runtime |
+
+### 9. Lệnh kiểm chứng
+
+```powershell
+C:\Users\doget\.lmstudio\.internal\utils\node.exe --check custom_nodes\local_mobile_editor\app.js
+C:\Users\doget\.lmstudio\.internal\utils\node.exe custom_nodes\local_mobile_editor\test-ui.cjs
+C:\Users\doget\.lmstudio\.internal\utils\node.exe custom_nodes\local_mobile_editor\test-editor.cjs
+.\ComfyUI_windows_portable\python_embeded\python.exe -m py_compile custom_nodes\local_mobile_editor\__init__.py custom_nodes\local_mobile_editor\tools.py custom_nodes\local_mobile_editor\records.py
+Get-NetTCPConnection -LocalPort 8188 -State Listen
+```
+
+### 10. Ghi chú CI
+
+Token repo có `repo`, `gist`, `read:org` nhưng không có `workflow`, nên v1.0.3 không thêm `.github/workflows/verify.yml`. Các lệnh ở mục 9 là bản thủ công tương đương (`node --check` + `py_compile`).
+
+---
+
+## 中文
+
+### 1. 要求
+
+| 项目 | 最低 | 推荐 |
+|---|---|---|
+| 系统 | Windows 10/11 64-bit | Windows 11 |
+| GPU | NVIDIA，CUDA 12.6 驱动 | RTX 3060 12 GB 或更好 |
+| 显存 | 6 GB（已测试） | 8–12 GB |
+| 内存 | 16 GB | 32 GB |
+| 可用磁盘 | 40 GB | 50 GB+（模型约 25 GB） |
+| 浏览器 | Edge/Chrome | Edge |
+| 网络 | 首次安装与下载模型 | 安装后不需要 |
+
+### 2. 快速安装（Windows）
+
+```powershell
+git clone https://github.com/nguyenminhhieu19nht/Echapic-Art.git
+cd Echapic-Art
+.\install-local.ps1
+.\prepare-runtime.ps1
+.\scripts\fetch-models.ps1 -Model all
+robocopy "custom_nodes\local_mobile_editor" `
+         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_mobile_editor" /E /XD __pycache__ data test-output
+robocopy "custom_nodes\local_clipboard" `
+         "ComfyUI_windows_portable\ComfyUI\custom_nodes\local_clipboard" /E /XD __pycache__
+.\Start-ComfyUI.bat
+```
+
+打开 `http://127.0.0.1:8188/mobile`。原生 ComfyUI 界面：`http://127.0.0.1:8188/`。
+
+若 PowerShell 阻止脚本：
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+```
+
+### 3. 模型
+
+| 文件 | 大小 | 目录 | 来源 |
+|---|---:|---|---|
+| `qwen_image_2.1_turbo_int8_convrot.safetensors` | 6.76 GiB | `models/diffusion_models` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen_image_2.1_int8_convrot.safetensors`（可选） | 6.76 GiB | `models/diffusion_models` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen3vl_8b_int8_convrot.safetensors` | 8.71 GiB | `models/text_encoders` | Comfy-Org/Qwen-Image-2.1 |
+| `qwen_image_2.1_vae_bf16.safetensors` | 0.63 GiB | `models/vae` | Comfy-Org/Qwen-Image-2.1 |
+| `sam3.1_multiplex_fp16.safetensors` | 1.67 GB | `models/diffusion_models` | Comfy-Org/sam3.1 |
+| `birefnet.safetensors` | 424 MB | `models/background_removal` | Comfy-Org/BiRefNet |
+| `qwen_image_canny_diffsynth_controlnet.safetensors` | 2.16 GB | `models/model_patches` | Comfy-Org/Qwen-Image-DiffSynth-ControlNets |
+
+`scripts/fetch-models.ps1` 支持 `-Model sam|birefnet|controlnet|all`，校验字节数，用 `.part` 续传后移动到位。SAM 放在 `models/diffusion_models`，因为编辑器用 `UNETLoader` 加载；Hugging Face 官方文件位于 `checkpoints/`。
+
+ControlNet 已安装但**禁用**（`controlnet_ready: false`），原因是 ComfyUI 0.45.0 的 `Wan21` 5D/4D 问题。保留文件等待更新。
+
+### 4. 可选 Ollama VLM
+
+```powershell
+ollama pull qwen2.5vl:3b
+```
+
+默认端点 `http://127.0.0.1:11434/v1`。Ollama 未运行时不进行 VLM 分析，编辑器仍可用。渲染前会让 Ollama 释放显存（`keep_alive: 0`）。
+
+### 5. 运行与停止
+
+```powershell
+.\Start-ComfyUI.bat
+.\Start-ComfyUI-Console.bat
+```
+
+关闭服务器窗口或按 `Ctrl+C` 停止。关闭浏览器标签不会停止服务器。
+
+### 6. 用 Tailscale 手机访问——先读
+
+ComfyUI **没有登录**。能访问的人可以读取图片、提交任务并通过自定义节点执行 Python，等同 **RCE** 风险。
+
+**安全步骤**
+
+1. PC 与手机安装 Tailscale，登录**同一账号**。
+2. 启动 ComfyUI。
+3. PowerShell：
+
+   ```powershell
+   tailscale serve --bg --https=443 http://127.0.0.1:8188
+   tailscale serve status
+   ```
+
+4. 手机上打开 `serve status` 中的 HTTPS 地址，加上 `/mobile`：
+
+   ```text
+   https://<machine>.<tailnet>.ts.net/mobile
+   ```
+
+5. 用完关闭：
+
+   ```powershell
+   tailscale serve --https=443 off
+   ```
+
+**硬性规则**
+
+- 不要 `--listen 0.0.0.0`，不要路由器端口转发，不要 Funnel。
+- 用 Tailscale ACL 限制只有自己的设备能访问 443；撤销陌生设备。
+- 不要安装来源不明的自定义节点。
+- 不可信设备请使用独立 Windows 用户或虚拟机。
+- Tailscale 只加密传输，不给 ComfyUI 增加身份验证。
+
+### 7. macOS / Linux
+
+`launcher.py` 和 `install.sh` 是辅助脚本，**本版本未在 macOS/Linux 实测**。已验证路径是 Windows Portable + `python_embeded`。在 macOS/Linux 上请自行安装 ComfyUI/PyTorch，把 `custom_nodes/local_mobile_editor` 复制到 custom nodes 目录后运行：
+
+```bash
+python3 launcher.py --check
+```
+
+把脚本视为起点，而不是官方安装器。
+
+### 8. 故障排查
+
+| 现象 | 检查 |
+|---|---|
+| `Cannot reach the server` | ComfyUI 在运行？8188 在监听？只有一个进程？ |
+| 看不到模型 | 目录正确？重启服务器；`/object_info` 每次读取 `folder_paths` |
+| 显存不足 | 降到 512/768；关闭其他标签；停止其他 GPU 应用 |
+| 运行很慢 | 是否最大模式（base 25）；切到平衡 |
+| 结果几乎不变 | denoise 太低，或没有遮罩 |
+| SAM 按钮消失 | 缺少 `models/diffusion_models/sam3.1_multiplex_fp16.safetensors` |
+| 抠图失败 | 缺少 `models/background_removal/birefnet.safetensors` |
+| 日志出现 ControlNet 错误 | ComfyUI 0.45.0 上属预期；`controlnet_ready` 为 false |
+| 手机连不上 | Tailscale 已连接？同一 tailnet？Serve 还开着？ |
+| 测试连不上 | 关闭残留无头 Edge；修改 `CDP_PORT`；同步运行时 |
+
+### 9. 验证命令
+
+```powershell
+C:\Users\doget\.lmstudio\.internal\utils\node.exe --check custom_nodes\local_mobile_editor\app.js
+C:\Users\doget\.lmstudio\.internal\utils\node.exe custom_nodes\local_mobile_editor\test-ui.cjs
+C:\Users\doget\.lmstudio\.internal\utils\node.exe custom_nodes\local_mobile_editor\test-editor.cjs
+.\ComfyUI_windows_portable\python_embeded\python.exe -m py_compile custom_nodes\local_mobile_editor\__init__.py custom_nodes\local_mobile_editor\tools.py custom_nodes\local_mobile_editor\records.py
+Get-NetTCPConnection -LocalPort 8188 -State Listen
+```
+
+### 10. CI 说明
+
+仓库 token 有 `repo`、`gist`、`read:org`，但没有 `workflow`，因此 v1.0.3 未添加 `.github/workflows/verify.yml`。第 9 节命令是等价的手动检查（`node --check` + `py_compile`）。

@@ -12,7 +12,7 @@ Tailscale tailnet and Tailscale Serve.
 
 - Tailscale installed on the Windows PC and on the phone/tablet.
 - Both devices signed in to the same tailnet.
-- ComfyUI running on the PC (`Mo-ComfyUI.bat` or `Start-ComfyUI.bat`).
+- ComfyUI running on the PC (`Start-ComfyUI.bat` or `Start-ComfyUI-Console.bat`).
 - Do **not** use `--listen 0.0.0.0`, router port forwarding or Tailscale Funnel.
 
 ## Enable
@@ -37,8 +37,8 @@ The phone must show **Connected** in Tailscale. The PC must stay awake.
 tailscale serve --https=443 off
 ```
 
-`Tat-ComfyUI-Tu-Xa.bat` in the repository root calls
-`remote-access/remote-control.py off`; `Bat-ComfyUI-Tu-Xa.bat` turns it on.
+`Remote-Access-Off.bat` in the repository root calls
+`remote-access/remote-control.py off`; `Remote-Access-On.bat` turns it on.
 
 ## Safety checks
 

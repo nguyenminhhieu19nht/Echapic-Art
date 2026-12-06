@@ -155,8 +155,9 @@ async function main() {
         await send("Log.enable");
         await send("Emulation.setDeviceMetricsOverride", { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
         await send("Page.addScriptToEvaluateOnNewDocument", { source: MOCK.replace("window.__fixtureName", JSON.stringify(fixture)) });
-        await send("Page.navigate", { url: `${BASE}/mobile` });
+        await send("Page.navigate", { url: `${BASE}/mobile?e2e=1` });
         await waitFor("document.readyState === 'complete' && document.querySelector('#editor')");
+        assert((await evaluate("document.documentElement.lang")) === "en", "default language is not English");
         await evaluate(`window.__fixtureName = ${JSON.stringify(fixture)}`);
 
         const errors = events.filter(event => event.method === "Runtime.exceptionThrown")
@@ -174,8 +175,8 @@ async function main() {
         await click("#image-viewer-close");
         await waitFor("!document.querySelector('#image-viewer').open", 4000, "viewer close");
         await click("#mask-shrink");
-        assert(/Hãy tô/.test(await evaluate("document.querySelector('#toast').textContent")), "idle Shrink gave no feedback");
-        assert((await evaluate("document.querySelector('#mask-coverage').textContent")).includes("Chưa tô"), "idle coverage hint missing");
+        assert(/Paint a region/.test(await evaluate("document.querySelector('#toast').textContent")), "idle Shrink gave no feedback");
+        assert((await evaluate("document.querySelector('#mask-coverage').textContent")).includes("No paint yet"), "idle coverage hint missing");
 
         const initialTool = await evaluate(`({
           quick: document.querySelector('#mask-quick-tools').hidden,
@@ -223,11 +224,11 @@ async function main() {
         })()`);
         const paintedPixels = await maskPixels();
         assert(paintedPixels > 50, `mask was not painted: ${paintedPixels}`);
-        assert(/Đã tô/.test(await evaluate("document.querySelector('#mask-refine-state').textContent")), "mask coverage feedback missing");
+        assert(/Painted ~/.test(await evaluate("document.querySelector('#mask-refine-state').textContent")), "mask coverage feedback missing");
         assert(!(await evaluate("document.querySelector('#mask-shrink').disabled")), "Shrink button stayed disabled with a mask");
         await click("#mask-shrink");
         await sleep(200);
-        assert(/Đã co vùng tô/.test(await evaluate("document.querySelector('#toast').textContent")), "Shrink gave no visible feedback");
+        assert(/Mask shrunk/i.test(await evaluate("document.querySelector('#toast').textContent")), "Shrink gave no visible feedback");
         const shrunkPixels = await maskPixels();
         assert(shrunkPixels > 0 && shrunkPixels < paintedPixels, `Shrink did not reduce the mask: ${paintedPixels} -> ${shrunkPixels}`);
         await click("#mask-grow");
@@ -284,7 +285,7 @@ async function main() {
           details: document.querySelector('#progress-details').hidden,
           run: document.querySelector('#run').textContent })`);
         assert(hiddenProgress.stop && hiddenProgress.details, `progress toggle did not hide stop/status: ${JSON.stringify(hiddenProgress)}`);
-        assert(!/Đang xử lý/.test(hiddenProgress.run), `run label still says processing: ${hiddenProgress.run}`);
+        assert(!/Processing/.test(hiddenProgress.run), `run label still says processing: ${hiddenProgress.run}`);
         await click("#progress-toggle");
         assert(!(await evaluate("document.querySelector('#stop-run').hidden")), "stop button did not come back");
 
@@ -325,7 +326,7 @@ async function main() {
         await click('.compare button[data-view=before]');
         assert((await evaluate("document.querySelector('#result-image').src")).includes("type=input"), "before view did not show the source image");
         await click('.compare button[data-view=after]');
-        assert((await evaluate("document.querySelector('#result-image').src")).includes("filename"), "after view did not restore the result");
+        assert(/filename|blob:/.test(await evaluate("document.querySelector('#result-image').src")), "after view did not restore the result");
 
         const bottomPad = parseInt(await evaluate("getComputedStyle(document.querySelector('.layout')).paddingBottom"), 10);
         assert(bottomPad >= 900, `result bottom space was not tripled: ${bottomPad}px`);
@@ -336,7 +337,7 @@ async function main() {
 
         await click("#quality-review");
         await waitFor("document.querySelector('#quality-state strong')", 8000, "quality review");
-        assert(/Cần xem lại/.test(await evaluate("document.querySelector('#quality-state strong').textContent")), "quality verdict missing");
+        assert(/Review needed/.test(await evaluate("document.querySelector('#quality-state strong').textContent")), "quality verdict missing");
 
         await click("#report-open");
         await waitFor("document.querySelector('#report-dialog').open");
@@ -356,6 +357,37 @@ async function main() {
         await click('[data-edit-choice="manual"]');
         assert((await evaluate("document.querySelector('#edit-mode').textContent")) === "M", "mode badge did not switch back to M");
         assert((await evaluate("getComputedStyle(document.querySelector('#mask-section')).display")) !== "none", "manual mode did not restore the mask tools");
+
+        await click("#settings-open");
+        await waitFor("document.querySelector('#settings-dialog').open");
+        await click('[data-panel="general"]');
+        assert(await evaluate("Boolean(document.querySelector('#bg-file') && document.querySelector('#set-app-bg') && document.querySelector('#set-bg-x') && document.querySelector('#set-bg-y') && document.querySelector('#set-bg-zoom') && document.querySelector('#bg-reset'))"), "background controls missing");
+        const { root: bgRoot } = await send("DOM.getDocument", { depth: -1 });
+        const { nodeId: bgNode } = await send("DOM.querySelector", { nodeId: bgRoot.nodeId, selector: "#bg-file" });
+        await send("DOM.setFileInputFiles", { nodeId: bgNode, files: [FIXTURE] });
+        await waitFor("settings.appBg === true && document.body.classList.contains('has-app-bg')", 10000, "app background not applied");
+        await evaluate("(() => { const node = document.querySelector('#set-bg-x'); node.value = 12; node.dispatchEvent(new Event('input', { bubbles: true })); })()");
+        assert((await evaluate("settings.bgX")) === 12, "background X did not save");
+        await click("#bg-reset");
+        assert((await evaluate("settings.bgX")) === 0, "background reset failed");
+        await click("#bg-remove");
+        await waitFor("settings.appBg === false && !document.body.classList.contains('has-app-bg')", 8000, "background remove");
+        await click("#settings-done");
+
+        await click("#edit-mode");
+        await waitFor("document.querySelector('#edit-mode-dialog').open");
+        await click('[data-edit-choice="text"]');
+        assert((await evaluate("document.querySelector('#edit-mode').textContent")) === "T", "mode badge did not switch to T");
+        assert((await evaluate("getComputedStyle(document.querySelector('#source-section')).display")) === "none", "text mode did not hide the source card");
+        assert((await evaluate("getComputedStyle(document.querySelector('#mask-section')).display")) === "none", "text mode did not hide the mask card");
+        assert((await evaluate("getComputedStyle(document.querySelector('#request-section')).display")) === "none", "text mode did not hide the request card");
+        assert((await evaluate("getComputedStyle(document.querySelector('#t2i-inline')).display")) !== "none", "text mode did not show the inline canvas controls");
+        assert((await evaluate("document.querySelectorAll('#t2i-inline-ratio option').length")) >= 5, "text mode ratio options missing");
+        await click("#edit-mode");
+        await waitFor("document.querySelector('#edit-mode-dialog').open");
+        await click('[data-edit-choice="manual"]');
+        assert((await evaluate("document.querySelector('#edit-mode').textContent")) === "M", "mode badge did not return to M after text mode");
+        assert((await evaluate("getComputedStyle(document.querySelector('#source-section')).display")) !== "none", "manual mode did not restore the source card");
 
         await setValue("#export-format", "jpg");
         await click("#download");

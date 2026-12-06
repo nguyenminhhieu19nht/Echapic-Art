@@ -57,6 +57,43 @@ _CONFIG_LIMIT = 64
 _CONFIG_TTL = 900.0
 _configs = OrderedDict()
 _configs_lock = threading.Lock()
+_ANALYST_LIMIT = 64
+_ANALYST_TTL = 3600.0
+_analysts = OrderedDict()
+_analysts_lock = threading.Lock()
+
+
+def _tensor_hash(image):
+    """Stable fingerprint of the source image, used to reuse its scene analysis."""
+    try:
+        return hashlib.sha256(image.detach().cpu().numpy().tobytes()).hexdigest()[:32]
+    except Exception:
+        return ""
+
+
+def _analyst_get(key):
+    if not key:
+        return None
+    with _analysts_lock:
+        entry = _analysts.get(key)
+        if entry is None:
+            return None
+        if time.monotonic() - entry[0] > _ANALYST_TTL:
+            _analysts.pop(key, None)
+            return None
+        _analysts.move_to_end(key)
+        return entry[1]
+
+
+def _analyst_put(key, value):
+    if not key or not isinstance(value, dict):
+        return
+    with _analysts_lock:
+        _analysts[key] = (time.monotonic(), value)
+        _analysts.move_to_end(key)
+        while len(_analysts) > _ANALYST_LIMIT:
+            _analysts.popitem(last=False)
+
 _JOURNAL = open_store("LCIM_JOURNAL", "run-journal.jsonl", 4 * 1024 * 1024, 800)
 _REPORTS = open_store("LCIM_REPORTS", "reports.jsonl", 1536 * 1024, 400)
 _RECORD_HEADERS = {"Cache-Control": "no-store"}
@@ -698,16 +735,27 @@ def _ask_vlm(image, prompt, timeout, prompt_id, options=None):
         hint = _context_hint(options)
         analyst = None
         if thinking:
-            analyst_text = f"User edit request:\n{working_prompt}"
-            if hint:
-                analyst_text += f"\n\nEditing context:\n{hint}"
-            entry = _role_start(trace, "analyst", VLM_ANALYST_SYSTEM, analyst_text)
-            try:
-                analyst, reply = _request_analyst(base_url, model, analyst_text, image_url, timeout, working_keep_alive)
-            except Exception as error:
-                _role_fail(trace, entry, error)
+            # The analyst only reads the source image. Cache it by image hash so
+            # editing a few words in the prompt does not re-run the image pass.
+            analyst_key = _tensor_hash(image) + ":" + (hint or "")[:240]
+            analyst = _analyst_get(analyst_key)
+            if analyst is not None:
+                entry = _role_start(trace, "analyst", VLM_ANALYST_SYSTEM, "cached scene analysis")
+                _role_done(trace, entry, {"content": json.dumps(analyst, ensure_ascii=False),
+                                          "reasoning": ""}, analyst)
+                trace["analyst_cached"] = True
             else:
-                _role_done(trace, entry, reply, analyst)
+                analyst_text = f"User edit request:\n{working_prompt}"
+                if hint:
+                    analyst_text += f"\n\nEditing context:\n{hint}"
+                entry = _role_start(trace, "analyst", VLM_ANALYST_SYSTEM, analyst_text)
+                try:
+                    analyst, reply = _request_analyst(base_url, model, analyst_text, image_url, timeout, working_keep_alive)
+                except Exception as error:
+                    _role_fail(trace, entry, error)
+                else:
+                    _role_done(trace, entry, reply, analyst)
+                    _analyst_put(analyst_key, analyst)
         planner_text = f"User edit request:\n{working_prompt}"
         if hint:
             planner_text += f"\n\nEditing context:\n{hint}"
@@ -786,6 +834,11 @@ def _compose_prompt(prompt, plan, lineart_added, options=None):
         preserve.append("the subject's face, identity, product label, logo and fine details")
     if preserve:
         sections.append("Preserve exactly: " + "; ".join(preserve) + ". Still apply the requested change clearly.")
+    if options.get("color_lock", True):
+        # The user did not ask for a colour or lighting change: keep the palette stable
+        # so a local edit cannot drift the whole frame (VAE round-trip + global attention).
+        sections.append("Preserve the exact original colour palette, white balance, saturation and "
+                        "lighting tone of <image1>; blend the edited area into it without any global colour shift.")
     if plan.get("avoid"):
         sections.append("Do not introduce: " + "; ".join(plan["avoid"]) + ".")
     if plan["style"] == "2d":
@@ -961,6 +1014,37 @@ class LcimSmartQwenImage21(TextEncodeQwenImage21):
         return super().execute(clip, prompt, negative_prompt, vae, resolution, images)
 
 
+class LcimEmptyQwenLatent(io.ComfyNode):
+    """Blank latent for Qwen Image 2.1 text-to-image at any aspect ratio.
+
+    TextEncodeQwenImage21 derives its latent size from the first reference
+    image, so a text-only edit needs this small node. Qwen 2.1 latents use 64
+    channels at 1/16 scale.
+    """
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="LcimEmptyQwenLatent",
+            display_name="Empty Qwen Image Latent",
+            category="latent",
+            description="Blank latent for Qwen Image 2.1 text-to-image, any aspect ratio.",
+            inputs=[
+                io.Int.Input("width", default=768, min=64, max=16384, step=16),
+                io.Int.Input("height", default=768, min=64, max=16384, step=16),
+                io.Int.Input("batch_size", default=1, min=1, max=64),
+            ],
+            outputs=[io.Latent.Output(display_name="latent")],
+        )
+
+    @classmethod
+    def execute(cls, width, height, batch_size=1) -> io.NodeOutput:
+        import comfy.model_management
+        latent = torch.zeros([max(1, batch_size), 64, max(1, height // 16), max(1, width // 16)],
+                             device=comfy.model_management.intermediate_device())
+        return io.NodeOutput({"samples": latent})
+
+
 def _clean_options(value):
     if not isinstance(value, dict):
         return {}
@@ -971,9 +1055,15 @@ def _clean_options(value):
         text = _clean_text(value.get(key), 400)
         if text:
             options[key] = text
-    for key in ("thinking", "structure", "subject", "translate", "painted"):
+    for key in ("thinking", "structure", "subject", "translate", "painted",
+                "color_lock", "no_prompt_log", "controlnet"):
         if isinstance(value.get(key), bool):
             options[key] = value[key]
+    try:
+        strength = float(value.get("structure_strength"))
+        options["structure_strength"] = max(0.05, min(1.5, strength))
+    except (TypeError, ValueError):
+        pass
     return options
 
 
@@ -1065,7 +1155,7 @@ if getattr(PromptServer, "instance", None) is not None:
 
 class LocalMobileEditorExtension(ComfyExtension):
     async def get_node_list(self):
-        return [LcimSmartQwenImage21]
+        return [LcimSmartQwenImage21, LcimEmptyQwenLatent]
 
 
 async def comfy_entrypoint():
@@ -1090,6 +1180,11 @@ async def mobile_style(request):
 @PromptServer.instance.routes.get("/mobile/app.js")
 async def mobile_script(request):
     return web.FileResponse(FILES / "app.js", headers={"Cache-Control": "no-store"})
+
+
+@PromptServer.instance.routes.get("/mobile/zh.js")
+async def mobile_zh(request):
+    return web.FileResponse(FILES / "zh.js", headers={"Cache-Control": "no-store"})
 
 
 @PromptServer.instance.routes.get("/mobile/workflow.json")
@@ -1214,13 +1309,30 @@ async def mobile_config(request):
         controlnets = sorted(folder_paths.get_filename_list("controlnet"))
     except Exception:
         pass
+    patches = []
+    try:
+        patches = sorted(folder_paths.get_filename_list("model_patches"))
+    except Exception:
+        pass
+    tools_info = {}
+    hardware = {}
+    try:
+        from . import tools as _tools
+        tools_info = _tools.availability()
+        hardware = _tools.vram_snapshot()
+    except Exception:
+        pass
     return web.json_response({
+        "version": "1.0.3",
         "vlm_enabled": _enabled(),
         "vlm_thinking": _thinking_enabled(),
         "translate": _translate_enabled(),
         "presets": list(CRITIC_PRESETS.keys()),
         "base_model": _base_available(),
         "controlnet": controlnets,
+        "model_patches": patches,
+        "tools": tools_info,
+        "hardware": hardware,
         "lineart": _lineart_enabled(),
         "vlm_timeout": _vlm_timeout(),
         "forecast": _enabled(),
@@ -1328,7 +1440,10 @@ def _journal_analysis_open(analysis_id, image_name, prompt, options, body):
     if (_JOURNAL.get(analysis_id) or {}).get("kind") == "run":
         return
     entry = new_record("analysis", analysis_id, analysis_id)
-    entry.update(status="running", prompt=public_text(prompt, 4000), settings=_public_settings(options),
+    hidden = bool(options.get("no_prompt_log"))
+    entry.update(status="running",
+                 prompt="[hidden by privacy setting]" if hidden else public_text(prompt, 4000),
+                 settings=_public_settings(options),
                  source_name=public_text(image_name, 512), image=_fingerprint(_image_ref(image_name)),
                  tab_id=public_text(body.get("tab_id"), 100), tab_name=public_text(body.get("tab_name"), 200),
                  stages=[], results=[])
@@ -1377,6 +1492,7 @@ def _journal_open(item):
         return
     meta = extra.get("lcim")
     meta = meta if isinstance(meta, dict) else {}
+    hidden = bool(meta.get("no_prompt_log"))
     node = next((node for node in graph.values() if isinstance(node, dict)
                  and node.get("class_type") in ("TextEncodeQwenImage21", NODE_ID)), {})
     inputs = node.get("inputs") or {}
@@ -1389,7 +1505,9 @@ def _journal_open(item):
                   if isinstance(n, dict) and n.get("class_type") == "UNETLoader"), "")
     mode = public_text(meta.get("mode"), 30)
     entry = new_record("run", prompt_id, prompt_id)
-    entry.update(status="queued", prompt=original, tab_id=public_text(meta.get("tab_id"), 100),
+    entry.update(status="queued",
+                 prompt="[hidden by privacy setting]" if hidden else original,
+                 tab_id=public_text(meta.get("tab_id"), 100),
                  tab_name=public_text(meta.get("tab_name"), 200),
                  source_name=public_text(meta.get("source_name"), 200) or source_name,
                  image=None, results=[], final_prompt=None,
@@ -1423,7 +1541,7 @@ def _journal_open(item):
 @_journal_safe
 def _journal_final_prompt(prompt_id, prompt):
     def update(entry):
-        if entry:
+        if entry and entry.get("prompt") != "[hidden by privacy setting]":
             entry["final_prompt"] = public_text(prompt, 8000)
         return entry
     _JOURNAL.update(prompt_id, update)
@@ -2066,3 +2184,87 @@ async def mobile_vlm_autotune(request):
     return web.json_response({"available": True, **settings, "model": reply.get("model") or model,
                               "duration_ms": int((time.monotonic() - started) * 1000)},
                              headers=_RECORD_HEADERS)
+
+
+# --------------------------------------------------------------------------- #
+# v1.0.3: prompt recipes and privacy purge
+# --------------------------------------------------------------------------- #
+
+@PromptServer.instance.routes.get("/mobile/recipes")
+async def mobile_recipes(request):
+    """One-tap presets derived from the highest-scoring runs in the local journal."""
+    try:
+        minimum = float(request.query.get("min_score", 80))
+    except (TypeError, ValueError):
+        minimum = 80.0
+    try:
+        limit = max(1, min(40, int(request.query.get("limit", 20))))
+    except (TypeError, ValueError):
+        limit = 20
+    items = []
+    seen = set()
+    for entry in _JOURNAL.list(kind="run", limit=400):
+        if entry.get("prompt") == "[hidden by privacy setting]":
+            continue
+        review = entry.get("review") or {}
+        score = review.get("score")
+        if not isinstance(score, (int, float)) or score < minimum:
+            continue
+        prompt = (_clean_text(entry.get("prompt"), 2000) or "").strip()
+        if not prompt:
+            continue
+        stored = entry.get("settings") or {}
+        denoise = stored.get("denoise")
+        key = (prompt[:160], round(float(denoise), 3) if isinstance(denoise, (int, float)) else None,
+               bool(stored.get("structure")))
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append({
+            "prompt": prompt,
+            "denoise": max(20, min(100, round((float(denoise) if isinstance(denoise, (int, float)) else 0.7) * 100))),
+            "structure": bool(stored.get("structure")),
+            "subject": bool(stored.get("subject")),
+            "resolution": stored.get("resolution"),
+            "speed": stored.get("profile") or "balanced",
+            "score": round(float(score)),
+            "verdict": review.get("verdict"),
+            "prompt_id": entry.get("prompt_id"),
+            "timestamp": entry.get("timestamp"),
+        })
+        if len(items) >= limit:
+            break
+    return _record_response({"available": True, "recipes": items, "min_score": minimum})
+
+
+@PromptServer.instance.routes.post("/mobile/privacy/purge")
+async def mobile_privacy_purge(request):
+    """Delete local history and editor temp files. The browser clears its own storage."""
+    try:
+        body = await _small_json(request)
+    except ValueError:
+        body = {}
+    scope = str(body.get("scope") or "all")
+    result = {"scope": scope}
+    if scope in ("all", "journal"):
+        _JOURNAL.clear()
+        result["journal"] = True
+    if scope in ("all", "reports"):
+        _REPORTS.clear()
+        result["reports"] = True
+    if scope in ("all", "temp") or body.get("temp") is True:
+        try:
+            from . import tools as _tools
+            loop = asyncio.get_running_loop()
+            result["temp"] = await loop.run_in_executor(None, _tools.cleanup_temp, 0.0)
+        except Exception as error:
+            result["temp"] = {"error": type(error).__name__}
+    return _record_response(result)
+
+
+try:  # Optional tools must never break startup when a model is missing.
+    from . import tools as _lcim_tools
+    _lcim_tools.install()
+except Exception as _tools_error:  # pragma: no cover
+    logging.warning("LCIM optional tools unavailable: %s", _tools_error)
+

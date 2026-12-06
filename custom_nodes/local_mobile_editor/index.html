@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,8 +8,9 @@
   <link rel="manifest" href="/mobile/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/mobile/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/mobile/icons/icon-192.png">
-  <title>Echapic Art · Chỉnh sửa ảnh AI</title>
+  <title>Echapic Art · AI photo editor</title>
   <link rel="stylesheet" href="/mobile/style.css">
+  <script src="/mobile/zh.js"></script>
   <script src="/mobile/app.js" defer></script>
 </head>
 <body>
@@ -37,7 +38,20 @@
         <p class="field-hint" id="mode-hint">Nhiều ảnh được dùng chung trong một lần chỉnh sửa.</p>
         </div>
       </section>
-      <section class="section">
+      <section class="section t2i-inline" id="t2i-inline" aria-labelledby="t2i-inline-title">
+        <div class="section-head"><span class="number">01</span><h2 id="t2i-inline-title" data-en="Text-to-Image">Tạo ảnh từ văn bản</h2><button class="info-button" type="button" data-info="editmode" aria-label="Giải thích chế độ Text-to-Image">i</button></div>
+        <p class="field-hint" data-en="Start from a blank canvas. Qwen draws the first draft from your description; the app then switches to Manual so you can mask, extend or refine it.">Bắt đầu từ canvas trống. Qwen vẽ bản nháp đầu tiên từ mô tả; sau đó app chuyển sang Thủ công để bạn tô mask, mở rộng hoặc tinh chỉnh.</p>
+        <label class="field-label" for="t2i-inline-prompt" data-en="What to draw">Mô tả ảnh</label>
+        <textarea id="t2i-inline-prompt" rows="4" placeholder="Ví dụ: phòng khách tối giản, ánh sáng chiều, tông gỗ ấm" data-placeholder-en="Example: minimal living room, afternoon light, warm wood tones"></textarea>
+        <label class="select-row" for="t2i-inline-ratio"><span data-en="Aspect ratio">Tỷ lệ khung</span><select id="t2i-inline-ratio">
+          <option value="1:1">1:1</option><option value="4:3">4:3</option><option value="3:4">3:4</option>
+          <option value="16:9">16:9</option><option value="9:16">9:16</option>
+        </select></label>
+        <p class="field-hint" data-en="This reuses the installed Qwen Image model: no extra download, no extra VRAM.">Dùng lại model Qwen Image đã cài: không tải thêm, không tốn thêm VRAM.</p>
+        <button id="t2i-inline-run" class="run" type="button" data-en="Create draft">Tạo ảnh nháp</button>
+        <p id="t2i-inline-status" class="field-hint" role="status"></p>
+      </section>
+      <section class="section" id="source-section">
         <div class="section-head"><span class="number">01</span><h1 data-en="Source images">Ảnh gốc</h1><button class="info-button" type="button" data-info="source" aria-label="Giải thích ảnh gốc">i</button><span id="image-count" class="count">0 ảnh</span></div>
         <div id="image-list" class="image-list" aria-label="Ảnh đầu vào"></div>
         <div id="source-empty" class="image-field empty-image" role="button" tabindex="0" aria-label="Thêm ảnh"><strong data-en="No source images selected">Chưa chọn ảnh gốc</strong><span data-en="Add an image or paste from clipboard">Thêm ảnh hoặc dán từ clipboard</span></div>
@@ -45,6 +59,7 @@
           <label class="action primary-file" for="source-file" data-en="Add images">Thêm ảnh<input id="source-file" type="file" accept="image/*" multiple></label>
           <button class="action" id="source-paste" type="button" data-en="Paste image">Dán ảnh</button>
         </div>
+        <p class="field-hint" data-en="Text-to-Image lives in Editing mode: open the mode badge and choose T.">Tạo ảnh từ văn bản nằm trong Chế độ chỉnh sửa: mở huy hiệu chế độ và chọn T.</p>
         <div class="paste-area" id="paste-area" contenteditable="true" role="textbox" aria-label="Dán ảnh từ clipboard" data-en="Touch and hold, then Paste" hidden>Chạm giữ và chọn Dán</div>
         <p class="field-message" id="source-message" role="status"></p>
         <p class="capacity-hint" id="capacity-hint" hidden></p>
@@ -84,6 +99,7 @@
             <button type="button" data-mask-tool="brush" aria-pressed="false" aria-label="Cọ" data-label-en="Brush"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 14 8-9a2 2 0 0 1 3 3l-9 8M4 20c2 0 1-5 4-5a3 3 0 1 1 0 6H3z"/></svg></button>
             <button type="button" data-mask-tool="erase" aria-pressed="false" aria-label="Tẩy" data-label-en="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 19-4-4a2 2 0 0 1 0-3L12 3a2 2 0 0 1 3 0l6 6a2 2 0 0 1 0 3l-7 7H7zm0-11 11 11m-4 0h8"/></svg></button>
             <button type="button" data-mask-tool="move" aria-pressed="true" aria-label="Bàn tay" data-label-en="Hand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v5a7 7 0 0 1-7 7h-1a5 5 0 0 1-4-2l-4-5a1.5 1.5 0 0 1 2-2l2 2"/></svg></button>
+            <button type="button" id="mask-snap-quick" aria-pressed="true" aria-label="Bật/tắt bám biên" data-label-en="Toggle edge snap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v9a6 6 0 0 0 12 0V3M6 8h4M14 8h4"/></svg></button>
           </div>
           <div class="mask-buttons" role="group" aria-label="Lịch sử mask">
             <button type="button" id="mask-undo" aria-label="Hoàn tác (Ctrl+Z)" data-label-en="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z Meta+Z" disabled>↶</button>
@@ -112,11 +128,11 @@
         <p class="field-hint" id="outpaint-hint" hidden></p>
         <p class="field-hint" id="mask-warning" hidden></p>
 
-        <p class="field-hint denoise-hint-inline" id="denoise-hint">100% vẽ lại vùng chọn; thấp hơn giữ cấu trúc và chi tiết gốc.</p>
+        <p class="field-hint denoise-hint-inline" id="denoise-hint" data-en="100% repaints the selected region; lower values keep more of the source structure and detail.">100% vẽ lại vùng chọn; thấp hơn giữ cấu trúc và chi tiết gốc.</p>
         </div>
       </section>
 
-      <section class="section">
+      <section class="section" id="request-section">
         <div class="section-head"><span class="number">03</span><h2 data-en="Edit request">Yêu cầu chỉnh sửa</h2><button class="info-button" type="button" data-info="prompt" aria-label="Giải thích prompt">i</button></div>
         <section class="forecast-card" id="forecast-card" data-state="idle" aria-live="polite" aria-label="Dự đoán kết quả trước khi chạy">
           <header class="forecast-head">
@@ -157,7 +173,7 @@
               </div>
             </div>
             <label class="speed-row"><span class="field-label" data-en="Render speed">Tốc độ vẽ</span><select id="speed-mode" aria-label="Chọn tốc độ vẽ"><option value="fast" data-en="Fast · turbo 8 steps">Nhanh · turbo 8 bước</option><option value="balanced" data-en="Balanced · turbo 12 steps">Cân bằng · turbo 12 bước</option><option value="max" data-en="Maximum · base 25 steps (very slow)">Tối đa · base 25 bước (rất chậm)</option></select></label>
-            <p class="field-hint" id="speed-hint">Cân bằng là mặc định: nhanh hơn base nhiều lần nhưng vẫn giữ chi tiết.</p>
+            <p class="field-hint" id="speed-hint" data-en="Balanced is the default: much faster than base while keeping detail.">Cân bằng là mặc định: nhanh hơn base nhiều lần nhưng vẫn giữ chi tiết.</p>
           </div>
         </details>
         <div id="extra-groups" class="extra-groups manual-only"></div>
@@ -191,11 +207,17 @@
           <div class="compare" role="group" aria-label="Xem ảnh trước và sau">
             <button type="button" class="active" data-view="after" aria-pressed="true" data-en="After">Sau</button>
             <button type="button" data-view="before" aria-pressed="false" data-en="Before">Trước</button>
+            <button type="button" id="split-toggle" aria-pressed="false" data-en="Split">Chia đôi</button>
           </div>
           <div class="result-frame" id="result-frame">
             <img id="result-image" alt="Ảnh đã chỉnh sửa" data-alt-en="Edited image">
+            <div id="split-view" class="split-view" hidden>
+              <img id="split-before" alt="">
+              <div class="split-line" aria-hidden="true"></div>
+              <input id="split-range" type="range" min="0" max="100" step="1" value="50" aria-label="Kéo để so sánh trước và sau">
+            </div>
           </div>
-          <div class="quality-actions"><button type="button" class="action report-square" id="report-open" aria-label="Báo cáo ảnh lỗi" title="Báo cáo ảnh lỗi">⚑</button><button type="button" class="action" id="quality-review" data-en="Check quality">Đánh giá ảnh</button></div>
+          <div class="quality-actions"><button type="button" class="action report-square" id="report-open" aria-label="Báo cáo ảnh lỗi" title="Báo cáo ảnh lỗi">⚑</button><button type="button" class="action" id="quality-review" data-en="Check quality">Đánh giá ảnh</button><button type="button" class="action" id="recipes-open" data-en="Prompt recipes">Kho công thức</button></div>
           <div id="quality-state" aria-live="polite"></div>
           <div class="export-row">
             <a id="download" class="download" download data-en="Download image">Tải ảnh về</a>
@@ -222,6 +244,7 @@
         <button type="button" data-edit-choice="manual" aria-pressed="true"><span class="mode-letter" aria-hidden="true">M</span><span><strong data-en="Manual">Thủ công</strong><small data-en="Set the mask, strength and framing yourself. Preview the likely result and optionally use VLM analysis and approval.">Tự đặt vùng tô, mức độ và khung hình. Có dự đoán kết quả và tùy chọn phân tích, duyệt bằng VLM.</small></span></button>
         <button type="button" data-edit-choice="direct" aria-pressed="false"><span class="mode-letter" aria-hidden="true">D</span><span><strong data-en="Direct">Trực tiếp</strong><small data-en="Send the request straight to the image model, without a forecast, VLM analysis or approval.">Gửi yêu cầu thẳng đến model chỉnh ảnh, không dự đoán, phân tích hay duyệt bằng VLM.</small></span></button>
         <button type="button" data-edit-choice="auto" aria-pressed="false"><span class="mode-letter" aria-hidden="true">A</span><span><strong data-en="Automatic">Tự động</strong><small data-en="Let the VLM choose strength, resolution, speed and what to preserve based on the image and request.">Để VLM chọn mức độ, độ phân giải, tốc độ và chi tiết cần giữ dựa trên ảnh và yêu cầu.</small></span></button>
+        <button type="button" data-edit-choice="text" aria-pressed="false"><span class="mode-letter" aria-hidden="true">T</span><span><strong data-en="Text-to-Image">Tạo ảnh từ văn bản</strong><small data-en="Start from a blank canvas. Choose an aspect ratio and generate the first draft, then refine it in Manual.">Bắt đầu từ canvas trống. Chọn tỷ lệ khung và tạo bản nháp đầu tiên, sau đó tinh chỉnh ở chế độ Thủ công.</small></span></button>
       </div>
     </div>
   </dialog>
@@ -238,7 +261,12 @@
           <button type="button" class="tool" data-mask-tool="brush" aria-pressed="false" data-en="Brush">Cọ</button>
           <button type="button" class="tool" data-mask-tool="erase" aria-pressed="false" data-en="Erase">Tẩy</button>
           <button type="button" class="tool" data-mask-tool="tap" aria-pressed="false" data-en="Tap region">Chạm vùng</button>
+          <button type="button" class="tool" data-mask-tool="sam" aria-pressed="false" data-en="Object (SAM)">Vật thể (SAM)</button>
           <button type="button" class="tool active" data-mask-tool="move" aria-pressed="true" data-en="Hand">Bàn tay</button>
+        </div>
+        <div class="sheet-group">
+          <div class="sheet-group-head"><h3 data-en="Object (SAM)">Vật thể (SAM)</h3><button class="info-button" type="button" data-info="sam" aria-label="Giải thích công cụ Vật thể (SAM)">i</button></div>
+          <p class="field-hint" data-en="Tap one point on an object; SAM 3.1 returns a clean mask around it. Add more taps to include parts, or switch to Tap region when no model is installed.">Chạm một điểm lên vật thể; SAM 3.1 trả về mask sạch quanh vật thể. Chạm thêm để lấy phần khác, hoặc dùng Chạm vùng khi chưa cài model.</p>
         </div>
         <div class="sheet-group">
           <div class="sheet-group-head"><h3 data-en="Brush size">Cỡ cọ</h3><button class="info-button" type="button" data-info="brush" aria-label="Giải thích cỡ cọ">i</button></div>
@@ -298,6 +326,21 @@
           <label class="switch-row"><input id="subject-lock" type="checkbox"><span><strong data-en="Keep subject identity">Giữ đồng nhất chủ thể</strong><small data-en="Preserve faces, product labels and logos.">Giữ khuôn mặt, nhãn chai và logo không biến dạng.</small></span></label>
           <label class="switch-row"><input id="vlm-strength" type="checkbox"><span><strong data-en="Let VLM choose strength">Để VLM chọn mức độ</strong><small data-en="Apply the strength suggested by the debate.">Dùng mức thay đổi do VLM đề xuất.</small></span></label>
         </div>
+        <div class="sheet-group">
+          <div class="sheet-group-head"><h3 data-en="Colour fidelity">Giữ màu gốc</h3></div>
+          <label class="switch-row"><input id="color-lock" type="checkbox" checked><span><strong data-en="Keep original palette">Giữ bảng màu gốc</strong><small data-en="CIELAB Reinhard match pulls the result back to the source colours and white balance without flattening contrast.">Khớp CIELAB Reinhard kéo kết quả về bảng màu và cân bằng trắng gốc mà không làm bệt tương phản.</small></span></label>
+          <label class="select-row" for="chroma-blend"><span data-en="Chroma blend">Hòa trộn sắc độ</span><select id="chroma-blend">
+            <option value="off" data-en="Off">Tắt</option>
+            <option value="color" data-en="Colour from source">Lấy màu từ ảnh gốc</option>
+            <option value="luminosity" data-en="Light from source">Lấy sáng từ ảnh gốc</option>
+          </select></label>
+          <div class="range-inputs">
+            <input id="control-strength" type="range" min="10" max="120" step="5" value="55" aria-label="Mức ControlNet khóa cấu trúc">
+            <input id="control-strength-number" type="number" min="10" max="120" step="5" value="55" inputmode="numeric" aria-label="Nhập mức ControlNet">
+            <span class="unit">%</span>
+          </div>
+          <p class="field-hint" data-en="ControlNet strength applies only when Structure lock is on and the Canny model is installed.">Mức ControlNet chỉ áp dụng khi bật Khóa cấu trúc và đã cài model Canny.</p>
+        </div>
       </div>
       <footer class="sheet-foot"><button class="run" id="strength-done" type="button" data-en="Done">Xong</button></footer>
     </div>
@@ -343,6 +386,11 @@
         <label class="field-label" for="bg-prompt" data-en="New background">Bối cảnh mới</label>
         <input id="bg-prompt" class="text-input" type="text" placeholder="Ví dụ: bãi biển lúc hoàng hôn, ánh sáng ấm" data-placeholder-en="Example: beach at golden hour, warm light">
         <p class="field-hint" data-en="Keep the subject edges, shadow direction and light temperature consistent.">Giữ viền chủ thể, hướng bóng đổ và nhiệt độ ánh sáng cho khớp.</p>
+        <div class="sheet-group">
+          <div class="sheet-group-head"><h3 data-en="AI cutout (BiRefNet)">Tách nền AI (BiRefNet)</h3></div>
+          <button id="bg-ai" class="action" type="button" data-en="Select the background with AI">Chọn nền bằng AI</button>
+          <p class="field-hint" id="bg-ai-state" data-en="Runs the local BiRefNet model and paints the background so it can be replaced.">Chạy model BiRefNet cục bộ và tô vùng nền để thay thế.</p>
+        </div>
       </div>
       <footer class="sheet-foot"><button class="run" id="background-done" type="button" data-en="Done">Xong</button></footer>
     </div>
@@ -512,7 +560,7 @@
         <section class="settings-panel" data-panel="general">
           <div class="settings-group">
             <h3 data-en="Language">Ngôn ngữ</h3>
-            <div class="segmented"><button type="button" data-language="vi">Tiếng Việt</button><button type="button" data-language="en">English</button></div>
+            <div class="segmented"><button type="button" data-language="en">English</button><button type="button" data-language="vi">Tiếng Việt</button><button type="button" data-language="zh">中文</button></div>
           </div>
           <div class="settings-group">
             <div class="settings-group-title"><h3 data-en="Appearance">Giao diện</h3><button class="info-button" type="button" data-info="theme" aria-label="Giải thích theme">i</button></div>
@@ -538,6 +586,37 @@
             <h3 data-en="Tips">Gợi ý</h3>
             <label class="switch-row"><input id="set-tips" type="checkbox"><span><strong data-en="Show tips at the bottom">Hiện tips ở cuối màn hình</strong><small data-en="A short tip rotates every 30 seconds; open the library to read all.">Tip ngắn tự đổi mỗi 30 giây; mở Kho tips để đọc tất cả.</small></span></label>
             <button id="tips-open" class="action" type="button" data-en="Open the tips library">Mở Kho tips</button>
+          </div>
+          <div class="settings-group" id="app-bg-group">
+            <div class="settings-group-title"><h3 data-en="App background">Hình nền ứng dụng</h3><button class="info-button" type="button" data-info="appbg" aria-label="Giải thích hình nền ứng dụng">i</button></div>
+            <p class="settings-hint" data-en="Use your own image or GIF behind the editor. It is stored only in this browser and never uploaded to the server.">Dùng ảnh hoặc GIF của bạn làm nền phía sau trình chỉnh sửa. Nền chỉ lưu trong trình duyệt này và không tải lên máy chủ.</p>
+            <div class="app-bg-preview" id="bg-preview" hidden></div>
+            <div class="app-bg-actions">
+              <label class="action" for="bg-file" data-en="Choose image or GIF">Chọn ảnh hoặc GIF<input id="bg-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+              <button id="bg-remove" class="action subtle" type="button" data-en="Remove background">Xóa nền</button>
+            </div>
+            <label class="switch-row"><input id="set-app-bg" type="checkbox"><span><strong data-en="Show app background">Hiện hình nền</strong><small data-en="Turn it off without deleting the file; turn it on again any time.">Tắt mà không xóa tệp; bật lại bất cứ lúc nào.</small></span></label>
+            <label class="range-row settings-range" for="set-bg-opacity"><span data-en="Opacity">Độ mờ</span><input id="set-bg-opacity" type="range" min="0" max="100" step="1"><input id="set-bg-opacity-number" class="range-number" type="number" min="0" max="100" step="1" inputmode="numeric" aria-label="Nhập độ mờ nền"><span class="unit">%</span></label>
+            <label class="range-row settings-range" for="set-bg-blur"><span data-en="Blur">Làm mờ</span><input id="set-bg-blur" type="range" min="0" max="24" step="1"><input id="set-bg-blur-number" class="range-number" type="number" min="0" max="24" step="1" inputmode="numeric" aria-label="Nhập độ mờ nền"><span class="unit">px</span></label>
+            <label class="range-row settings-range" for="set-bg-dim"><span data-en="Readability overlay">Lớp phủ dễ đọc</span><input id="set-bg-dim" type="range" min="0" max="100" step="1"><input id="set-bg-dim-number" class="range-number" type="number" min="0" max="100" step="1" inputmode="numeric" aria-label="Nhập độ phủ nền"><span class="unit">%</span></label>
+            <label class="select-row" for="set-bg-fit"><span data-en="Fit">Cách khớp</span><select id="set-bg-fit">
+              <option value="cover" data-en="Cover (crop to fill)">Phủ kín (cắt bớt)</option>
+              <option value="contain" data-en="Contain (show all)">Vừa khung (hiện đủ)</option>
+              <option value="stretch" data-en="Stretch">Kéo giãn</option>
+              <option value="tile" data-en="Tile">Lặp lại</option>
+            </select></label>
+            <label class="select-row" for="set-bg-position"><span data-en="Position">Vị trí</span><select id="set-bg-position">
+              <option value="center" data-en="Centre">Giữa</option>
+              <option value="top" data-en="Top">Trên</option>
+              <option value="bottom" data-en="Bottom">Dưới</option>
+              <option value="left" data-en="Left">Trái</option>
+              <option value="right" data-en="Right">Phải</option>
+            </select></label>
+            <label class="range-row settings-range" for="set-bg-x"><span data-en="Horizontal offset">Dịch ngang</span><input id="set-bg-x" type="range" min="-50" max="50" step="1"><input id="set-bg-x-number" class="range-number" type="number" min="-50" max="50" step="1" inputmode="numeric" aria-label="Nhập dịch ngang nền"><span class="unit">%</span></label>
+            <label class="range-row settings-range" for="set-bg-y"><span data-en="Vertical offset">Dịch dọc</span><input id="set-bg-y" type="range" min="-50" max="50" step="1"><input id="set-bg-y-number" class="range-number" type="number" min="-50" max="50" step="1" inputmode="numeric" aria-label="Nhập dịch dọc nền"><span class="unit">%</span></label>
+            <label class="range-row settings-range" for="set-bg-zoom"><span data-en="Zoom / crop">Phóng to / cắt</span><input id="set-bg-zoom" type="range" min="100" max="250" step="5"><input id="set-bg-zoom-number" class="range-number" type="number" min="100" max="250" step="5" inputmode="numeric" aria-label="Nhập mức phóng nền"><span class="unit">%</span></label>
+            <button id="bg-reset" class="action subtle" type="button" data-en="Reset adjustments">Đặt lại điều chỉnh</button>
+            <label class="switch-row"><input id="set-bg-scroll" type="checkbox"><span><strong data-en="Scroll with the page">Cuộn theo trang</strong><small data-en="Off keeps the image fixed while you edit; on lets it scroll with the content.">Tắt để nền đứng yên khi chỉnh sửa; bật để nền cuộn cùng nội dung.</small></span></label>
           </div>
         </section>
         <section class="settings-panel" data-panel="create" hidden>
@@ -621,19 +700,42 @@
         </section>
         <section class="settings-panel" data-panel="data" hidden>
           <div class="settings-group">
+            <h3 data-en="Hardware">Phần cứng</h3>
+            <p class="settings-hint" id="tier-state"></p>
+            <label class="select-row" for="set-tier"><span data-en="Hardware profile">Hồ sơ phần cứng</span><select id="set-tier">
+              <option value="auto" data-en="Auto (read VRAM)">Tự động (đọc VRAM)</option>
+              <option value="manual" data-en="Manual">Thủ công</option>
+            </select></label>
+          </div>
+          <div class="settings-group">
             <h3 data-en="Server">Máy chủ</h3>
             <p class="settings-hint" id="server-state">Đang kiểm tra…</p>
             <p class="settings-hint" id="vram-state"></p>
             <p class="settings-hint" id="pending-state"></p>
           </div>
           <div class="settings-group">
+            <h3 data-en="Privacy">Quyền riêng tư</h3>
+            <label class="switch-row"><input id="set-no-prompt-log" type="checkbox"><span><strong data-en="Do not write prompts to the journal">Không ghi prompt vào nhật ký</strong><small data-en="Runs still record timing, settings and review scores, but the prompt text is stored as [hidden]. The image itself never leaves this machine either way.">Lượt chạy vẫn lưu thời gian, thiết lập và điểm đánh giá, nhưng nội dung prompt được thay bằng [hidden]. Ảnh vẫn không rời khỏi máy.</small></span></label>
+            <label class="switch-row"><input id="set-auto-delete" type="checkbox"><span><strong data-en="Delete uploaded inputs after a run">Tự xóa ảnh đầu vào sau khi chạy</strong><small data-en="The editor deletes its own uploaded copies once a result is saved. Your original file on disk is untouched.">Editor xóa bản sao nó đã tải lên sau khi lưu kết quả. Tệp gốc trên máy bạn không bị đụng tới.</small></span></label>
+            <label class="switch-row"><input id="set-mask-draft" type="checkbox"><span><strong data-en="Keep mask drafts in this browser">Lưu nháp mask trong trình duyệt</strong><small data-en="Saves the painted area to IndexedDB so a reload or a crashed tab does not lose it. Disable to keep nothing.">Lưu vùng đã tô vào IndexedDB để reload hoặc tab bị đóng không mất. Tắt để không lưu gì.</small></span></label>
+            <label class="switch-row"><input id="set-offline" type="checkbox"><span><strong data-en="Offline mode">Chế độ ngoại tuyến</strong><small data-en="Blocks every request that would leave this device. The app already only talks to the local ComfyUI and Ollama servers.">Chặn mọi yêu cầu rời khỏi thiết bị này. Ứng dụng vốn chỉ nói chuyện với ComfyUI và Ollama cục bộ.</small></span></label>
+            <p class="settings-hint" id="privacy-state"></p>
+          </div>
+          <div class="settings-group">
+            <h3 data-en="Network audit">Kiểm tra kết nối mạng</h3>
+            <p class="settings-hint" id="network-summary"></p>
+            <ul id="network-log" class="network-log"></ul>
+          </div>
+          <div class="settings-group">
             <h3 data-en="Stored data">Dữ liệu đã lưu</h3>
+            <button id="cleanup-temp" class="action" type="button" data-en="Clean old temp files on the server">Dọn file tạm cũ trên máy chủ</button>
+            <button id="purge-data" class="action danger" type="button" data-en="Delete all history and temporary data">Xóa toàn bộ lịch sử và dữ liệu tạm</button>
             <button id="clear-workspaces" class="action" type="button" data-en="Clear tabs">Xóa các tab đã lưu</button>
             <button id="reset-settings" class="action danger" type="button" data-en="Reset settings">Đặt lại cài đặt</button>
           </div>
         </section>
       </div>
-      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.2.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.2.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
+      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.3.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.3.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
     </div>
   </dialog>
 
@@ -642,12 +744,47 @@
     <button id="image-viewer-close" class="image-viewer-close" type="button" aria-label="Đóng" title="Đóng">×</button>
   </dialog>
 
-  <aside id="tips-bar" class="tips-bar" aria-label="Mẹo sử dụng" hidden>
-    <button id="tips-open-bar" class="tips-copy" type="button"><span class="tips-kicker" aria-hidden="true">✦ Mẹo</span><span id="tips-text"></span></button>
-    <button id="tips-next" class="tips-action" type="button" title="Mẹo tiếp theo" aria-label="Mẹo tiếp theo">↻</button>
+  <aside id="tips-bar" class="tips-bar" aria-label="Usage tips" data-label-en="Usage tips" hidden>
+    <button id="tips-open-bar" class="tips-copy" type="button"><span class="tips-kicker" aria-hidden="true" data-en="✦ TIP">✦ Mẹo</span><span id="tips-text"></span></button>
+    <button id="tips-next" class="tips-action" type="button" title="Next tip" aria-label="Next tip" data-label-en="Next tip">↻</button>
     <button id="tips-close" class="tips-action" type="button" title="Ẩn gợi ý" aria-label="Ẩn gợi ý">×</button>
   </aside>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="confirm-dialog" class="sheet-dialog" aria-labelledby="confirm-title">
+    <div class="sheet narrow">
+      <header class="sheet-head"><div class="sheet-heading"><div><h2 id="confirm-title">Xác nhận</h2></div></div></header>
+      <div class="sheet-body">
+        <p id="confirm-body"></p>
+        <p id="confirm-detail" class="settings-hint" hidden></p>
+      </div>
+      <footer class="sheet-foot"><button id="confirm-cancel" class="action" type="button" data-en="Cancel">Hủy</button><button id="confirm-ok" class="run" type="button">Xác nhận</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="t2i-dialog" class="sheet-dialog" aria-labelledby="t2i-title">
+    <div class="sheet narrow">
+      <header class="sheet-head"><button class="sheet-close" id="t2i-close" type="button" aria-label="Đóng" title="Đóng">×</button><div class="sheet-heading"><div><h2 id="t2i-title" data-en="Create from text">Tạo ảnh từ văn bản</h2><p data-en="A blank canvas becomes the tab's source image, ready for masking and outpainting.">Canvas trống sẽ trở thành ảnh gốc của tab, sẵn sàng để tô mask hoặc mở rộng.</p></div></div></header>
+      <div class="sheet-body">
+        <label class="field-label" for="t2i-prompt" data-en="What to draw">Mô tả ảnh</label>
+        <textarea id="t2i-prompt" rows="3" placeholder="Ví dụ: phòng khách tối giản, ánh sáng chiều, tông gỗ ấm" data-placeholder-en="Example: minimal living room, afternoon light, warm wood tones"></textarea>
+        <label class="select-row" for="t2i-ratio"><span data-en="Aspect ratio">Tỷ lệ khung</span><select id="t2i-ratio">
+          <option value="1:1">1:1</option><option value="4:3">4:3</option><option value="3:4">3:4</option>
+          <option value="16:9">16:9</option><option value="9:16">9:16</option>
+        </select></label>
+        <p class="field-hint" data-en="This reuses the installed Qwen Image model: no extra download, no extra VRAM.">Dùng lại model Qwen Image đã cài: không tải thêm, không tốn thêm VRAM.</p>
+      </div>
+      <footer class="sheet-foot"><button id="t2i-run" class="run" type="button" data-en="Create draft">Tạo ảnh nháp</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="recipes-dialog" class="sheet-dialog" aria-labelledby="recipes-title">
+    <div class="sheet">
+      <header class="sheet-head"><button class="sheet-close" id="recipes-close" type="button" aria-label="Đóng" title="Đóng">×</button><div class="sheet-heading"><div><h2 id="recipes-title" data-en="Prompt recipes">Kho công thức</h2><p data-en="High-scoring runs from the local journal, ready to apply.">Các lượt chạy điểm cao trong nhật ký cục bộ, áp dụng một chạm.</p></div></div></header>
+      <div class="sheet-body"><p class="settings-hint" id="recipes-status"></p><div id="recipes-list" class="recipes-list"></div></div>
+      <footer class="sheet-foot"><button id="recipes-done" class="run" type="button" data-en="Done">Xong</button></footer>
+    </div>
+  </dialog>
 </body>
 </html>

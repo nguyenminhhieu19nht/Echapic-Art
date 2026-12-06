@@ -1,299 +1,383 @@
-# Tính năng và cài đặt / Features and settings
+# Features and settings
 
-Tài liệu tham chiếu cho **Echapic Art v1.0.2**. Giao diện có hai ngôn ngữ Việt/Anh; tên trong ngoặc là nhãn tiếng Anh.
+**Echapic Art v1.0.3.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
+
+[English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 
 ---
 
-## 1. Ba chế độ chỉnh sửa (Edit modes)
+## English
 
-| Chế độ | Nhãn | Hành vi | Khi nào dùng |
+### 1. Four editing modes
+
+| Mode | Badge | Pipeline | Use it when |
 |---|---|---|---|
-| `manual` | **Thủ công / Manual** | Đầy đủ mask, outpaint, nền, VLM, dự đoán, duyệt, nhóm ảnh phụ | Cần kiểm soát cao, ảnh phức tạp |
-| `direct` | **Trực tiếp / Direct** | Bỏ VLM, dự đoán, duyệt; gửi ảnh + prompt + thông số | Đã biết rõ prompt, cần chạy nhanh |
-| `auto` | **Tự động / Automatic** | VLM chọn denoise, resolution, speed, khóa, preset; hiện lý do | Muốn AI đề xuất thiết lập |
+| **Manual** | M | Mask, SAM, outpainting, background, forecast, VLM debate, approval | You want full control and readable reasoning |
+| **Direct** | D | Image + prompt + settings only | You know the prompt and want speed |
+| **Automatic** | A | `/mobile/vlm-autotune` picks denoise, resolution, speed, locks and preset | You want a strong starting point |
+| **Text-to-Image** | T | Blank canvas → `LcimEmptyQwenLatent` → Qwen draft → Manual | You have no source photo |
 
-Chế độ được chọn ở đầu form và có thể đặt mặc định cho tab mới trong **Cài đặt → Tạo ảnh**.
+The mode is chosen from the `M / D / A / T` badge above the form. Text-to-Image is inside this list by design.
 
----
+### 2. Processing layouts
 
-## 2. Hai cách xử lý (Processing layouts)
+- **Separate edits** — each source image is its own job; up to five are queued. Results appear one by one. With two or more results, **Download all images (ZIP)** appears.
+- **Combine images** — all images and reference groups go into one job; the first image sets the output ratio. Mask/outpainting only runs in this layout.
 
-### Xử lý theo lượt / Separate edits
+### 3. Source and references
 
-- Mỗi ảnh gốc là một job riêng.
-- Dùng chung prompt, resolution, speed, seed trong một batch.
-- Tối đa 3 job xếp hàng; kết quả hiện ngay khi từng ảnh xong.
-- Phù hợp khi cần áp cùng một thay đổi cho nhiều ảnh.
-
-### Ghép ảnh / Combine images
-
-- Nhiều ảnh và nhóm ảnh tham chiếu trong **một** job.
-- Ảnh đầu tiên quyết định tỷ lệ kết quả.
-- Mask/outpaint chỉ chạy ở chế độ này; nếu đang ở Xử lý theo lượt, app tự chuyển.
-- Phù hợp khi cần ghép, thay chất liệu, phối cảnh hoặc dùng ảnh tham chiếu.
-
----
-
-## 3. Ảnh gốc và ảnh tham chiếu
-
-| Tính năng | Mô tả |
+| Control | Behaviour |
 |---|---|
-| Thêm ảnh | Chọn một hoặc nhiều ảnh; ảnh đầu tiên là ảnh chính |
-| Dán ảnh | Dán ảnh từ clipboard; trên Android có vùng chạm giữ → Dán nếu trình duyệt chặn |
-| Sắp xếp | Mũi tên lên/xuống đổi thứ tự; ảnh đầu quyết định tỷ lệ |
-| Xóa | Nút × trên từng ảnh |
-| Nhóm ảnh phụ | Thêm nhóm ảnh tham chiếu với positive/negative prompt riêng |
-| Giới hạn | Qwen Image 2.1 có 16 đầu vào ảnh; vượt 16 ảnh được gom thành contact sheet, giảm chi tiết nhỏ |
+| Add images | One or many files; the first is the main image |
+| Paste image | Clipboard paste, with an Android long-press helper |
+| Reorder | ↑ / ↓ changes the reference order |
+| Reference groups | Extra images with their own positive/negative prompt |
+| Viewer | Tap a thumbnail for a full-screen preview |
+| Limit | 16 native image slots; beyond that, labelled contact sheets lose detail |
 
-Mẹo: ảnh tham chiếu nên cùng loại (màu, chất liệu, bố cục) và có prompt phụ mô tả rõ vai trò của nó.
+### 4. Region and mask
 
----
-
-## 4. Vùng chỉnh sửa / Region and mask
-
-### 4.1 Công cụ / Tools
-
-| Công cụ | Chức năng |
+| Tool | Behaviour |
 |---|---|
-| Cọ / Brush | Tô vùng muốn sửa |
-| Tẩy / Erase | Xóa nét đã tô |
-| Chạm vùng / Tap region | Lan vùng màu tương tự quanh điểm chạm (flood-fill; chưa phải SAM) |
-| Bàn tay / Hand | Công cụ mặc định: kéo ảnh khi đang zoom |
-| Hoàn tác / Undo | Lùi nét tô (nút ngoài Công cụ, Ctrl+Z) |
-| Làm lại / Redo | Trả lại nét vừa hoàn tác (Ctrl+Y / Ctrl+Shift+Z) |
-| Xóa mask / Clear | Xóa toàn bộ mask (nút ngoài Công cụ) |
-| Cỡ cọ / Brush size | 6–160 px, có thanh kéo và ô nhập |
-| Bù con trỏ / Offset cursor | Vẽ lệch lên trên ngón tay 0–80 px |
-| Bám biên / Magnetic brush | Hút nét về biên màu/vật thể gần nhất |
-| Co / giãn vùng tô | Shrink / Expand mask 2 px mỗi lần |
-| Bảo vệ vùng tô / Protect | Đảo nghĩa mask: chỉ sửa ngoài vùng đã tô |
+| Brush / Eraser | Paint or remove the editable region |
+| Tap region | Local colour flood fill; adjust tolerance |
+| **Object (SAM)** | SAM 3.1 point prompt → real segmentation mask |
+| Hand | Pan a zoomed image |
+| Magnetic edge | Snap strokes to nearby strong edges |
+| Shrink / Expand | Adjust the painted region; shows coverage |
+| Protect painted area | Edit only outside the mask |
+| Offset cursor | Draw above the finger (default 34 px) |
+| Zoom | Pinch, `+ / −`, reset; double-tap resets |
+| Undo / Redo / Clear | Full paint history; shortcuts Ctrl+Z / Ctrl+Y |
 
-### 4.2 Zoom và pan
+**SAM 3.1** is a real model (`sam3.1_multiplex_fp16.safetensors`, 1.67 GB). It is a one-point selection: tap an object, wait for the mask, add taps for missing parts, erase excess. Without the model the button hides and **Tap region** remains.
 
-- Chụm hai ngón hoặc nút `+ / −`.
-- Công cụ **Bàn tay** để kéo ảnh.
-- `⤢` hoặc nhấn đúp để trả về 100%.
-- Toạ độ vẽ được map theo ảnh đã scale, nên nét vẫn khớp.
+**Mask drafts** are saved to IndexedDB per tab + image fingerprint (debounced 0.7 s) when *Keep mask drafts* is on. They are deleted when the image changes, the mask is cleared, or the setting is turned off.
 
-### 4.3 Mask được xử lý thế nào?
+### 5. Strength and colour
 
-- Client chuẩn bị ảnh và mask đúng kích thước latent.
-- Mask được làm mềm viền (blur ~3 px) trước khi gửi.
-- Graph gửi đi thêm `LoadImageMask`, `VAEEncode`, `SetLatentNoiseMask` và `KSampler`; workflow gốc không bị sửa.
-- Mask lưu trong bộ nhớ trình duyệt và **mất khi tải lại trang**.
+| Control | Range | Notes |
+|---|---|---|
+| Denoise | 20–100% | Slider, numeric field, 35/55/75/100 presets |
+| Structure lock | on/off | Preserve pose, silhouette, layout |
+| Identity lock | on/off | Preserve faces, labels, logos |
+| Let VLM choose | on/off | Apply the suggested denoise |
+| Keep original palette | on/off | Original pixels outside the mask + CIELAB Reinhard |
+| Chroma blend | off / colour / luminosity | Blend source colour or light |
+| ControlNet strength | 10–120% | Only when structure lock + Canny model are usable |
 
----
+Effective floors: 0.35 without a mask, 0.20 with a mask/outpaint. Below 50% without a mask the app warns that the result will barely change.
 
-## 5. Mức độ biến đổi / Change strength
+### 6. Framing, background and text-to-image
 
-| Mục | Mô tả |
+- **Outpainting** to auto, 16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3. The original stays intact; only the new border is masked.
+- **Background replacement** from a prompt; the subject edges and light direction are prioritised.
+- **AI cutout (BiRefNet)** — local background removal (3.0 s verified); the background is painted as the editable mask.
+- **Text-to-image** — `LcimEmptyQwenLatent` uses the installed Qwen model; no extra download or VRAM. 512 px verified in 69.7 s.
+
+### 7. VLM, forecast, review and recipes
+
+| Feature | What it does |
 |---|---|
-| Denoise | 20–100%; thấp giữ cấu trúc, cao vẽ lại nhiều |
-| Mức nhanh | 35% / 55% / 75% / 100% |
-| Khóa cấu trúc / Lock structure | Giữ dáng, bố cục, silhouette; chỉ đổi bề mặt |
-| Giữ chủ thể / Keep identity | Ưu tiên mặt, nhãn chai, logo |
-| Để VLM chọn / Let VLM choose | Dùng mức do VLM đề xuất |
-| Cảnh báo | Không mask + denoise < 50% sẽ cảnh báo vì ảnh dễ gần như không đổi |
-| Sàn | Có mask/outpaint: tối thiểu 20%; không mask: 35% |
+| Three roles | Analyst → planner → critic; each is readable |
+| Forecast | One lightweight VLM call 1.6 s after you stop editing |
+| Approval | Pause after the debate; edit the final prompt |
+| Review | anatomy/fidelity/artifact verdict, score and findings |
+| Report | 15 categories with triage status |
+| Recipes | High-scoring journal runs, applied in one tap |
+| Journal | queued → executing → completed, bounded and local |
 
-Khuyến nghị:
+The forecast is a prediction, not a render. Review runs three VLM passes and is off by default.
 
-- Xóa vật thể nhỏ: mask + denoise 75–100%.
-- Đổi màu/ánh sáng nhẹ: 35–55% + khóa cấu trúc.
-- Đổi chất liệu/quần áo: 55–75% + giữ chủ thể.
-- Ảnh có mặt/chữ/logo: bật khóa chủ thể, mô tả rõ cần giữ.
+### 8. Settings
 
----
-
-## 6. Khung hình / Framing
-
-- **Mở rộng khung / Extend canvas**: tạo viền mới và để AI vẽ tiếp.
-- Tỷ lệ: Tự động, 16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3.
-- Ảnh gốc giữ nguyên; chỉ phần viền mới được mask.
-- Thay đổi tỷ lệ lớn làm ảnh gốc nhỏ đi vì ngân sách pixel giữ theo `resolution²`.
-
----
-
-## 7. Nền / Background
-
-- Bật **Tách và thay nền / Replace background**.
-- Nhập bối cảnh mới, ví dụ: `bãi biển lúc hoàng hôn, ánh sáng ấm`.
-- Chưa dùng rembg/U2Net; việc tách nền dựa trên prompt, giữ chủ thể và khóa chủ thể.
-- Nên mô tả hướng sáng, nhiệt độ màu và bóng đổ để kết quả khớp.
-
----
-
-## 8. VLM
-
-### 8.1 Ba vai
-
-| Vai | Nhiệm vụ |
+| Group | Contents |
 |---|---|
-| Analyst | Đọc ảnh, xác định mục tiêu, thuộc tính, chi tiết cần giữ, điểm mơ hồ, rủi ro |
-| Planner | Viết kế hoạch chỉnh sửa và prompt ngắn |
-| Critic | Loại bỏ thay đổi quá đà, ảo giác, lỗi giải phẫu/ánh sáng |
+| **General** | Language (English default), light/dark, 28 themes, avatar, tips, **app background** |
+| **Create** | Default resolution, speed, export format, JPG/WebP quality, credit display |
+| **VLM** | VLM on/off, three roles, translation, forecast, critic preset, approval, vibration, compact cards, auto review |
+| **Region** | Show mask/outpaint, brush size, cursor offset, magnetic edge, tap tolerance, outpaint ratio, default denoise |
+| **Guide** | Searchable guide and tips library |
+| **Background** | Remember running jobs, notifications, permission |
+| **Data** | Hardware tier, server/VRAM, privacy toggles, network audit, cleanup, purge, clear tabs, reset |
 
-### 8.2 Tính năng VLM
+**App background** accepts PNG, JPEG, WebP or GIF (about 12 MB max). Controls: show/hide, opacity, blur, readability overlay, fit (cover/contain/stretch/tile), position (centre/top/bottom/left/right), X/Y offset, zoom/crop, scroll and Reset adjustments. The file is a Blob in IndexedDB and is never uploaded.
 
-| Tính năng | Mô tả |
+### 9. Privacy
+
+- **Do not write prompts to the journal** — prompt text becomes `[hidden]`.
+- **Delete uploaded inputs after a run** — only the editor's own copies.
+- **Offline mode** — blocks requests that leave the device.
+- **Network audit** — the last 80 requests.
+- **Purge all** — journal, reports, temp uploads, mask drafts and saved tabs.
+- The service worker does not cache images, prompts or responses.
+
+### 10. Hardware and speed
+
+| Speed | Steps | Model | Time on 6 GB |
+|---|---:|---|---|
+| Fast | 8 | Turbo | ~1–2 min at 768 |
+| Balanced | 12 | Turbo | Default |
+| Maximum | 25 | Base | 10–15 min |
+
+The app reads VRAM from `/system_stats` and applies a tier once. Before a render it releases Ollama VRAM with `keep_alive: 0`.
+
+### 11. Audit and limits
+
+- **ControlNet Canny locked** (`controlnet_ready: false`) because ComfyUI 0.45.0 broadcasts a 5D `Wan21` mean/std over a 4D latent (`RuntimeError: expanded size ... 1 vs 16`). Structure lock uses `VAEEncode` + low denoise + prompt.
+- **No PuLID/InstantID** for Qwen Image 2.1; identity is prompt/reference based.
+- **AI is not pixel-identical**; compare Before/After and review.
+- **Notifications** are local, not server push.
+- **Maximum mode** is slow; use it only for final images.
+
+---
+
+## Tiếng Việt
+
+### 1. Bốn chế độ chỉnh sửa
+
+| Chế độ | Huy hiệu | Pipeline | Dùng khi |
+|---|---|---|---|
+| **Thủ công** | M | Mask, SAM, outpaint, nền, dự đoán, VLM, duyệt | Cần kiểm soát và đọc được lý do |
+| **Trực tiếp** | D | Chỉ ảnh + prompt + thiết lập | Đã biết prompt, cần nhanh |
+| **Tự động** | A | `/mobile/vlm-autotune` chọn denoise, độ phân giải, tốc độ, khóa, preset | Muốn điểm khởi đầu tốt |
+| **Tạo từ văn bản** | T | Canvas trống → `LcimEmptyQwenLatent` → nháp Qwen → Thủ công | Không có ảnh gốc |
+
+Chọn từ huy hiệu `M / D / A / T` phía trên form. Tạo từ văn bản nằm trong danh sách này.
+
+### 2. Cách xử lý
+
+- **Xử lý theo lượt** — mỗi ảnh một job, tối đa 5 job xếp hàng; kết quả hiện dần. Có từ 2 kết quả thì hiện **Tải tất cả ảnh (ZIP)**.
+- **Ghép ảnh** — mọi ảnh và nhóm tham chiếu vào một job; ảnh đầu quyết định tỷ lệ. Mask/outpaint chỉ chạy ở chế độ này.
+
+### 3. Ảnh gốc và tham chiếu
+
+| Điều khiển | Hành vi |
 |---|---|
-| Xem suy luận / View reasoning | Đọc từng vai, prompt cuối, model, thời gian |
-| Dự đoán kết quả / Result forecast | Mô tả kết quả khả thi, thay đổi, rủi ro, độ tin cậy; tự cập nhật sau 1,6 giây |
-| Dừng để duyệt / Stop to approve | Xem kế hoạch, sửa prompt cuối rồi mới chạy Qwen |
-| Đánh giá ảnh / Review | 3 vai anatomy/fidelity/artifact trả verdict, điểm, lỗi |
-| Dịch tiếng Việt | Tự dịch yêu cầu tiếng Việt sang tiếng Anh trước khi phân tích |
-| Preset phản biện | Cân bằng, giải phẫu & vật lý, ánh sáng điện ảnh, bám prompt, xóa sạch viền |
-| 2D lineart | Thêm lineart tham chiếu cho ảnh anime/2D để giữ nét |
+| Thêm ảnh | Một hoặc nhiều tệp; ảnh đầu là ảnh chính |
+| Dán ảnh | Dán clipboard, có trợ giúp chạm giữ trên Android |
+| Sắp xếp | ↑ / ↓ đổi thứ tự tham chiếu |
+| Nhóm tham chiếu | Ảnh phụ kèm positive/negative prompt riêng |
+| Viewer | Chạm ảnh thu nhỏ để xem toàn màn hình |
+| Giới hạn | 16 slot ảnh; vượt quá dùng contact sheet, giảm chi tiết |
 
-### 8.3 Khi VLM không chạy
+### 4. Vùng chọn và mask
 
-- Kiểm tra Ollama và endpoint.
-- Editor ghi một cảnh báo và chạy bằng prompt gốc.
-- Tắt hẳn bằng `LCIM_VLM_ENABLED=0`.
-
----
-
-## 9. Tốc độ, độ phân giải, xuất ảnh
-
-| Mục | Giá trị |
+| Công cụ | Hành vi |
 |---|---|
-| Độ phân giải | 32–4096 (ô nhập), thanh kéo 256–1536; mặc định 768 |
-| Nhanh / Fast | Turbo 8 bước |
-| Cân bằng / Balanced | Turbo 12 bước (mặc định) |
-| Tối đa / Maximum | Base 25 bước; cần model base; chậm hơn ~3× |
-| Xuất | PNG, JPG, WebP |
-| Chất lượng | 60–100% cho JPG/WebP |
-| So sánh | Trước / Sau |
-| Credit | Ước tính nội bộ theo resolution, mask, outpaint, speed, VLM |
+| Cọ / Tẩy | Tô hoặc xóa vùng chỉnh sửa |
+| Chạm vùng | Flood-fill màu cục bộ; chỉnh độ nhạy |
+| **Vật thể (SAM)** | Point prompt SAM 3.1 → mask segmentation thật |
+| Bàn tay | Kéo ảnh khi zoom |
+| Bám biên | Hút nét về biên mạnh gần nhất |
+| Co / Giãn | Chỉnh vùng tô; hiện phần trăm |
+| Bảo vệ vùng tô | Chỉ sửa ngoài mask |
+| Bù con trỏ | Vẽ cao hơn ngón tay (mặc định 34 px) |
+| Zoom | Chụm, `+ / −`, reset; nhấn đúp reset |
+| Hoàn tác / Làm lại / Xóa | Lịch sử đầy đủ; Ctrl+Z / Ctrl+Y |
 
-Độ phân giải là **ngân sách pixel**, không phải chiều dài cạnh. Tỷ lệ ảnh được giữ và làm tròn bội 32. Giá trị 0 chỉ dùng trong graph chuẩn bị đặc biệt; người dùng không cần chọn 0.
+**SAM 3.1** là model thật (`sam3.1_multiplex_fp16.safetensors`, 1,67 GB), chọn bằng một điểm: chạm vật thể, chờ mask, chạm thêm nếu thiếu, tẩy phần thừa. Thiếu model thì nút ẩn và vẫn dùng **Chạm vùng**.
 
----
+**Nháp mask** lưu IndexedDB theo tab + fingerprint ảnh (debounce 0,7 s) khi bật *Lưu nháp mask*. Xóa khi đổi ảnh, xóa mask hoặc tắt setting.
 
-## 10. Cài đặt / Settings
+### 5. Mức độ và màu
 
-### 10.1 Chung / General
+| Điều khiển | Khoảng | Ghi chú |
+|---|---|---|
+| Denoise | 20–100% | Thanh kéo, ô số, preset 35/55/75/100 |
+| Khóa cấu trúc | bật/tắt | Giữ dáng, silhouette, bố cục |
+| Khóa chủ thể | bật/tắt | Giữ mặt, nhãn, logo |
+| Để VLM chọn | bật/tắt | Áp denoise đề xuất |
+| Giữ bảng màu gốc | bật/tắt | Pixel ngoài mask + CIELAB Reinhard |
+| Hòa trộn sắc độ | tắt / màu / sáng | Trộn màu hoặc sáng từ ảnh gốc |
+| Mức ControlNet | 10–120% | Chỉ khi khóa cấu trúc + model Canny dùng được |
 
-- Ngôn ngữ Việt/Anh.
-- Sáng/Tối.
-- **Kho theme**: 28 bảng màu, tìm kiếm, chấm màu, dấu ✓.
-- **Nhập theme JSON**: 6 màu cho bản sáng và tối; **Sao chép theme hiện tại**.
-- **Ảnh đại diện app**: đổi biểu tượng header/tab/icon nếu trình duyệt cho phép.
-- **Nhớ lựa chọn thường dùng**: áp dụng cho tab mới khi 3 lần gần nhất trùng nhau.
-- **Tips**: bật/tắt dải tips; mở kho 25 tips.
+Sàn hiệu dụng: 0,35 không mask; 0,20 có mask/outpaint. Dưới 50% không mask, app cảnh báo ảnh gần như không đổi.
 
-Theme JSON mẫu:
+### 6. Khung hình, nền và tạo từ văn bản
 
-```json
-{
-  "name": "My theme",
-  "light": {"bg":"#ffffff","surface":"#ffffff","text":"#111111","muted":"#666666","border":"#dddddd","primary":"#087b70"},
-  "dark":  {"bg":"#101719","surface":"#192325","text":"#e5eeee","muted":"#b4c6c5","border":"#39494a","primary":"#80d4c3"}
-}
-```
+- **Outpaint** auto, 16:9, 9:16, 1:1, 4:3, 3:4, 3:2, 2:3. Ảnh gốc giữ nguyên; chỉ viền mới bị mask.
+- **Thay nền** bằng prompt; ưu tiên viền chủ thể và hướng sáng.
+- **Tách nền AI (BiRefNet)** — xóa nền cục bộ (3,0 s đã kiểm chứng); vùng nền thành mask.
+- **Tạo từ văn bản** — `LcimEmptyQwenLatent` dùng Qwen đã cài; không tải thêm. 512 px đã kiểm chứng 69,7 s.
 
-### 10.2 Tạo ảnh / Create
+### 7. VLM, dự đoán, đánh giá và công thức
 
-- Độ phân giải mặc định cho tab mới.
-- Tốc độ vẽ mặc định.
-- Định dạng xuất mặc định.
-- Chất lượng JPG/WebP.
-- Hiện credit ước tính.
-
-### 10.3 VLM
-
-- Dùng VLM trước khi vẽ.
-- Mặc định bật 3 vai.
-- Tranh luận nhiều vai (analyst → planner → critic).
-- Tự dịch tiếng Việt.
-- Dự đoán trước khi chạy.
-- Preset phản biện.
-- Dừng để duyệt.
-- Rung khi sẵn sàng.
-- Thẻ tranh luận gọn.
-- Tự đánh giá ảnh đã vẽ (mặc định tắt).
-
-### 10.4 Vùng chọn / Region
-
-- Hiện mục vùng chọn.
-- Hiện mở rộng khung.
-- Cỡ cọ mặc định.
-- Bù con trỏ + khoảng bù.
-- Cọ bám mép mặc định.
-- Độ nhạy chạm chọn.
-- Tỷ lệ mở rộng mặc định.
-- Denoise mặc định.
-- Nút co/giãn vùng tô.
-
-### 10.5 Hướng dẫn / Guide
-
-- Tìm kiếm 19 mục: ảnh gốc, prompt, resolution, speed, mask, brush, offset, denoise, locks, outpaint, background, VLM, forecast, approval, result, export, server, theme, tips.
-- Mỗi mục mở cùng khung giải thích như nút `i`.
-
-### 10.6 Chạy ngầm / Background
-
-- Nhớ job đang chạy; khôi phục qua `/history` khi mở lại.
-- Thông báo khi xong kèm ảnh thu nhỏ.
-- Xin quyền thông báo.
-
-Đây không phải push server: nếu OS treo trang hoàn toàn, thông báo chỉ đến khi mở lại.
-
-### 10.7 Dữ liệu / Data
-
-- Trạng thái server, VRAM, số job đang chờ.
-- Xóa các tab đã lưu.
-- Đặt lại cài đặt.
-
----
-
-## 11. Phím tắt và tương tác
-
-| Thao tác | Kết quả |
+| Tính năng | Tác dụng |
 |---|---|
-| Ctrl+V trên canvas | Dán ảnh từ clipboard (máy tính) |
-| Giữ tab 550 ms hoặc nhấp đúp | Đổi tên tab |
-| Nhấn đúp khi công cụ Bàn tay | Trả zoom về 100% |
-| `+ / −` | Zoom mask |
-| `⤢` | Reset khung nhìn |
-| Nút **Dừng** | Gửi `/interrupt` |
-| Nút **Máy chủ** | Kiểm tra lại trạng thái/VRAM |
+| Ba vai | Analyst → planner → critic; đọc được từng vai |
+| Dự đoán | Một call VLM nhẹ sau 1,6 giây ngừng chỉnh |
+| Duyệt | Dừng sau tranh luận; sửa prompt cuối |
+| Đánh giá | anatomy/fidelity/artifact: verdict, điểm, lỗi |
+| Báo cáo | 15 nhóm, có trạng thái xử lý |
+| Công thức | Lượt chạy điểm cao, áp dụng một chạm |
+| Nhật ký | queued → executing → completed, có giới hạn, cục bộ |
+
+Dự đoán chỉ là ước lượng, không phải render. Đánh giá chạy 3 lượt VLM và mặc định tắt.
+
+### 8. Cài đặt
+
+| Nhóm | Nội dung |
+|---|---|
+| **Chung** | Ngôn ngữ (mặc định Anh), sáng/tối, 28 theme, avatar, tips, **hình nền ứng dụng** |
+| **Tạo ảnh** | Độ phân giải, tốc độ, định dạng xuất, chất lượng JPG/WebP, credit |
+| **VLM** | Bật VLM, 3 vai, dịch, dự đoán, preset, duyệt, rung, thẻ gọn, tự đánh giá |
+| **Vùng chọn** | Hiện mask/outpaint, cỡ cọ, bù con trỏ, bám biên, độ nhạy, tỷ lệ, denoise |
+| **Hướng dẫn** | Tìm kiếm hướng dẫn và kho tips |
+| **Chạy ngầm** | Nhớ job, thông báo, quyền |
+| **Dữ liệu** | Phần cứng, server/VRAM, quyền riêng tư, kiểm tra mạng, dọn dẹp, xóa dữ liệu |
+
+**Hình nền ứng dụng** nhận PNG, JPEG, WebP, GIF (tối đa khoảng 12 MB). Điều khiển: hiện/ẩn, độ mờ, làm mờ, lớp phủ, cách khớp (phủ kín/vừa khung/kéo giãn/lặp), vị trí (giữa/trên/dưới/trái/phải), cuộn. Tệp là Blob trong IndexedDB, không upload.
+
+### 9. Quyền riêng tư
+
+- **Không ghi prompt vào nhật ký** — nội dung thành `[hidden]`.
+- **Tự xóa ảnh đầu vào sau khi chạy** — chỉ bản sao editor.
+- **Chế độ ngoại tuyến** — chặn request rời thiết bị.
+- **Kiểm tra mạng** — 80 request gần nhất.
+- **Xóa toàn bộ** — nhật ký, báo cáo, file tạm, nháp mask, tab đã lưu.
+- Service worker không cache ảnh, prompt hay phản hồi.
+
+### 10. Phần cứng và tốc độ
+
+| Tốc độ | Bước | Model | Thời gian trên 6 GB |
+|---|---:|---|---|
+| Nhanh | 8 | Turbo | ~1–2 phút ở 768 |
+| Cân bằng | 12 | Turbo | Mặc định |
+| Tối đa | 25 | Base | 10–15 phút |
+
+App đọc VRAM từ `/system_stats`, áp hồ sơ một lần. Trước khi vẽ, giải phóng VRAM Ollama bằng `keep_alive: 0`.
+
+### 11. Audit và giới hạn
+
+- **ControlNet Canny khóa** (`controlnet_ready: false`) vì ComfyUI 0.45.0 broadcast mean/std 5D `Wan21` lên latent 4D (`RuntimeError: expanded size ... 1 vs 16`). Khóa cấu trúc dùng `VAEEncode` + denoise thấp + prompt.
+- **Không có PuLID/InstantID** cho Qwen Image 2.1; giữ chủ thể bằng prompt/ảnh tham chiếu.
+- **AI không giữ pixel tuyệt đối**; so sánh Trước/Sau và đánh giá.
+- **Thông báo** là cục bộ, không phải push server.
+- **Chế độ Tối đa** rất chậm; chỉ dùng cho ảnh cuối.
 
 ---
 
-## 12. Nhật ký, báo cáo, đánh giá
+## 中文
 
-- **Journal**: `custom_nodes/local_mobile_editor/data/run-journal.jsonl`, tối đa 4 MB / 800 bản ghi.
-- **Reports**: `custom_nodes/local_mobile_editor/data/reports.jsonl`, tối đa 1,5 MB / 400 bản ghi.
-- Dữ liệu ghi atomic, có header, tự bỏ bản cũ.
-- Không gửi cloud, không tự huấn luyện, không tự sửa prompt/model.
-- Báo cáo lỗi có 15 nhóm: thừa tay chân, cơ thể biến dạng, quần áo xuyên cơ thể, sai kiểu trang phục, đổi mặt, lỗi bàn tay, sai tư thế, nền đổi ngoài ý muốn, bỏ qua yêu cầu, mờ/mất chi tiết, lộ viền ghép, sai màu, ánh sáng không nhất quán, lỗi chữ/logo, khác.
+### 1. 四种编辑模式
 
----
+| 模式 | 徽标 | 流程 | 适用 |
+|---|---|---|---|
+| **手动** | M | 遮罩、SAM、扩图、背景、预测、VLM、审批 | 需要完整控制与可读推理 |
+| **直接** | D | 仅图片 + 提示词 + 设置 | 已明确提示词，追求速度 |
+| **自动** | A | `/mobile/vlm-autotune` 选择 denoise、分辨率、速度、锁定、预设 | 需要良好起点 |
+| **文字生成** | T | 空白画布 → `LcimEmptyQwenLatent` → Qwen 初稿 → 手动 | 没有原图 |
 
-## 13. Giới hạn và lưu ý
+在表单上方的 `M / D / A / T` 徽标中选择。文字生成刻意放在此列表中。
 
-- Chưa có SAM/ControlNet/rembg/face-lock; các tính năng tương ứng là heuristic/prompt.
-- Mask mất khi reload.
-- Nhiều tab xếp hàng trên một GPU.
-- Ảnh lớn/nhiều tham chiếu có thể OOM.
-- Chế độ Tối đa rất chậm trên GPU 6 GB.
-- Credit không phải chi phí thật.
-- Thông báo không phải push.
-- AI không đảm bảo giữ nguyên pixel.
-- Kết quả phụ thuộc model, driver, GPU và prompt.
+### 2. 处理方式
 
----
+- **逐张处理** — 每张图一个任务，最多 5 个排队，结果逐个出现；两个以上结果时出现**下载全部（ZIP）**。
+- **合成图片** — 所有图片与参考组进入一个任务；第一张决定比例。遮罩/扩图只在此模式运行。
 
-## English summary
+### 3. 原图与参考
 
-- Three modes: Manual, Direct, Automatic.
-- Two layouts: separate edits per image, or combine multiple images in one job.
-- Mask tools: brush, eraser, tap region, hand (default), undo/redo outside Tools, clear, cursor offset, magnetic edge, shrink/expand, protect area.
-- Strength: denoise 20–100%, structure lock, identity lock, VLM-chosen strength.
-- Framing: outpainting to auto/16:9/9:16/1:1/4:3/3:4/3:2/2:3.
-- Background: prompt-based replacement.
-- VLM: analyst → planner → critic, reasoning view, result forecast, approval gate, post-render review.
-- Settings: General, Create, VLM, Region, Guide, Background, Data.
-- 28 themes, 19 guide entries, 25 tips, Vietnamese/English.
-- Export PNG/JPG/WebP; Before/After; local run journal and 15-category issue reports.
-- Limitations: no SAM, ControlNet, rembg or face-lock models; masks are lost on reload; one GPU queue; AI results are not pixel-guaranteed.
+| 控件 | 行为 |
+|---|---|
+| 添加图片 | 一个或多个文件；第一张为主图 |
+| 粘贴图片 | 剪贴板粘贴，Android 有长按辅助 |
+| 排序 | ↑ / ↓ 调整参考顺序 |
+| 参考组 | 附带独立正/负提示词的图片 |
+| 查看器 | 点缩略图全屏预览 |
+| 限制 | 16 个原生图片槽；超出后使用联系表，细节会丢失 |
+
+### 4. 区域与遮罩
+
+| 工具 | 行为 |
+|---|---|
+| 画笔 / 橡皮 | 涂抹或移除可编辑区域 |
+| 点选区域 | 局部颜色 flood-fill；可调容差 |
+| **对象（SAM）** | SAM 3.1 点提示 → 真实分割遮罩 |
+| 抓手 | 缩放后平移 |
+| 吸附边缘 | 笔画吸附到附近强边缘 |
+| 收缩 / 扩张 | 调整涂抹区域并显示覆盖率 |
+| 保护涂抹区 | 只修改遮罩外 |
+| 光标偏移 | 在手指上方绘制（默认 34 px） |
+| 缩放 | 双指、`+ / −`、复位；双击复位 |
+| 撤销 / 重做 / 清除 | 完整历史；Ctrl+Z / Ctrl+Y |
+
+**SAM 3.1** 是真实模型（`sam3.1_multiplex_fp16.safetensors`，1.67 GB），单点选择：点对象、等遮罩、补充点击、擦除多余。缺少模型时按钮隐藏，仍可用**点选区域**。
+
+**遮罩草稿**在开启*保留遮罩草稿*时按标签 + 图片指纹存入 IndexedDB（0.7 秒防抖）。换图、清除遮罩或关闭设置时删除。
+
+### 5. 强度与颜色
+
+| 控件 | 范围 | 说明 |
+|---|---|---|
+| Denoise | 20–100% | 滑杆、数字输入、35/55/75/100 预设 |
+| 结构锁定 | 开/关 | 保持姿态、轮廓、构图 |
+| 主体锁定 | 开/关 | 保持面部、标签、Logo |
+| 让 VLM 选择 | 开/关 | 应用建议的 denoise |
+| 保留原配色 | 开/关 | 遮罩外原始像素 + CIELAB Reinhard |
+| 色度混合 | 关 / 颜色 / 亮度 | 混合原图颜色或亮度 |
+| ControlNet 强度 | 10–120% | 仅在结构锁定 + Canny 可用时 |
+
+有效下限：无遮罩 0.35；有遮罩/扩图 0.20。无遮罩低于 50% 时应用会提示几乎不会变化。
+
+### 6. 构图、背景与文字生成
+
+- **扩图**支持 auto、16:9、9:16、1:1、4:3、3:4、3:2、2:3。原图保持完整，仅新边框被遮罩。
+- **换背景**用提示词；优先主体边缘与光照方向。
+- **AI 抠图（BiRefNet）** — 本地移除背景（已验证 3.0 秒）；背景成为可编辑遮罩。
+- **文字生成** — `LcimEmptyQwenLatent` 使用已安装的 Qwen；无需额外下载或显存。512 px 已验证 69.7 秒。
+
+### 7. VLM、预测、评估与配方
+
+| 功能 | 作用 |
+|---|---|
+| 三个角色 | Analyst → planner → critic，可逐条阅读 |
+| 预测 | 停止编辑 1.6 秒后一次轻量 VLM 调用 |
+| 审批 | 讨论后暂停；编辑最终提示词 |
+| 评估 | anatomy/fidelity/artifact 结论、分数与问题 |
+| 报告 | 15 类，带处理状态 |
+| 配方 | 日志中的高分运行，一键应用 |
+| 日志 | queued → executing → completed，有限且本地 |
+
+预测只是估计，不是渲染。评估运行三次 VLM，默认关闭。
+
+### 8. 设置
+
+| 分组 | 内容 |
+|---|---|
+| **通用** | 语言（默认英语）、明/暗、28 套主题、头像、提示、**应用背景** |
+| **生成** | 默认分辨率、速度、导出格式、JPG/WebP 质量、积分显示 |
+| **VLM** | VLM 开关、三角色、翻译、预测、评审预设、审批、振动、紧凑卡片、自动评估 |
+| **区域** | 显示遮罩/扩图、画笔大小、光标偏移、吸附边缘、点选容差、扩图比例、默认 denoise |
+| **指南** | 可搜索指南与提示库 |
+| **后台** | 记住运行任务、通知、权限 |
+| **数据** | 硬件档位、服务器/显存、隐私开关、网络审计、清理、清除、重置 |
+
+**应用背景**支持 PNG、JPEG、WebP、GIF（约 12 MB 上限）。控件：显示/隐藏、透明度、模糊、可读性遮罩、适配（铺满/完整/拉伸/平铺）、位置（居中/顶部/底部/左侧/右侧）、滚动。文件是 IndexedDB 中的 Blob，从不上传。
+
+### 9. 隐私
+
+- **不把提示词写入日志** — 文本变为 `[hidden]`。
+- **运行后删除上传输入** — 只删编辑器自己的副本。
+- **离线模式** — 阻止离开设备的请求。
+- **网络审计** — 最近 80 条请求。
+- **全部清除** — 日志、报告、临时上传、遮罩草稿与已保存标签。
+- Service Worker 不缓存图片、提示词或响应。
+
+### 10. 硬件与速度
+
+| 速度 | 步数 | 模型 | 6 GB 耗时 |
+|---|---:|---|---|
+| 快速 | 8 | Turbo | 768 下约 1–2 分钟 |
+| 平衡 | 12 | Turbo | 默认 |
+| 最大 | 25 | Base | 10–15 分钟 |
+
+应用从 `/system_stats` 读取显存并一次性应用档位。渲染前用 `keep_alive: 0` 释放 Ollama 显存。
+
+### 11. 审计与限制
+
+- **ControlNet Canny 锁定**（`controlnet_ready: false`），因为 ComfyUI 0.45.0 把 5D `Wan21` mean/std 广播到 4D latent（`RuntimeError: expanded size ... 1 vs 16`）。结构锁定用 `VAEEncode` + 低 denoise + 提示词。
+- **Qwen Image 2.1 没有 PuLID/InstantID**；用提示词/参考图保持一致性。
+- **AI 不保证像素完全一致**；查看前后对比并评估。
+- **通知**是本地通知，不是服务器推送。
+- **最大模式**很慢；只用于最终图片。
