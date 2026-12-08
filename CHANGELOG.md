@@ -1,6 +1,73 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to Echapic Art. Newest first. Each release is written **English → Tiếng Việt → 中文**.
+
+---
+
+## v1.0.6 — 2026-12-09
+
+### English
+
+**The Album Engine: one tab holds a whole album, a sliding or wave window of separate edits, one-tap Skip and two-tap Hard stop, a two-lane pacer and a server-side ZIP.**
+
+- **Album Engine.** In Separate edits mode one tab now holds an album of any number of images. The original `File`s live in IndexedDB (`album-files`, key `tab.id:index`) so a reload keeps them, while `save()` strips every thumbnail and bitmap so a 400-image album cannot fill `sessionStorage`. Above 400 images the reload snapshot is flagged rather than stored.
+- **Sliding and Wave.** `batchWindow` defaults to 16 and `batchStrategy` to `sliding` (keep the window full; each finished image starts the next). `wave` runs a block, drains it, then starts the next block. Both are selectable on `#album-panel` and in **Settings → Create**; the window offers 4 / 8 / 16.
+- **Lazy 128 px thumbnails and a paginated grid.** Thumbnails are built with `createImageBitmap`, at most three at a time, closed immediately and cached in a RAM `Map`. The album grid pages 60 images at a time and shows seven states: `waiting | queued | drawing | done | skipped | stopped | error`. Tapping a cell opens the Before/After viewer.
+- **Per-job uploads.** The dispatcher uploads each image right before its own graph instead of uploading the whole album up front, so the server never holds hundreds of temp files at once.
+- **Two-lane pacer.** `security.py` rate-limits uploads at 30/min and heavy GPU routes at 12/min. The client paces `upload` at ≥2400 ms and `heavy` (`/prompt`, VLM, ZIP) at ≥5600 ms, on automatically when the editor is opened from another device (`authState.local === false`) and off on loopback. The `#set-batch-pace` switch forces it on or off.
+- **Skip this image (`#skip-run`).** One tap cancels that image's upload/VLM or interrupts exactly its GPU job via `POST /mobile/batch-control {action:"skip"}`; the cell becomes `skipped` and the next image starts.
+- **Hard stop (`#hard-stop`).** Two taps within two seconds set `globalHardStop`, abort every `fetch`, close the dispatcher, wipe the queue, interrupt the GPU, close the VLM socket (Ollama `keep_alive: 0`) and clean temp files via `POST /mobile/batch-control {action:"hard_stop"}`. Unfinished images become `stopped`; finished images are kept.
+- **Batch ZIP.** `POST /mobile/batch-album` registers an album (bounded registry, 30-minute TTL) and `GET /mobile/batch-zip?album=<token>` streams a `.zip` in 256 KB chunks, deleting the temp file in `finally`. Albums with 20 results or fewer still zip in the browser.
+- **Security and temp hygiene.** `/mobile/batch-zip` is a heavy route and accepts `?token=`, so a phone can download straight through `<a href>`. `prepared-*` and `mask-*` files are deleted after each image; `editor-*` is kept until the album ends so `/mobile/vlm-review` can still read the original.
+- **Approval Gate warning.** An album of more than five images with Approval Gate on now warns you to switch to Direct (`D`) or turn off per-image approval so the batch does not stall.
+
+**Technical audit and limits**
+
+- ControlNet Canny stays locked (`controlnet_ready: false`); the album path uses the same graph as a single edit.
+- The album keeps Files in IndexedDB; a browser in private mode or a full quota falls back to running without reload restore.
+- `wave` only starts a new block once the previous block has fully drained.
+
+### Tiếng Việt
+
+**Album Engine: một tab giữ cả album, cửa sổ Cuốn chiếu hoặc Từng đợt của các lượt chỉnh sửa riêng, bỏ qua một chạm và dừng tất cả hai chạm, pacer 2 làn và ZIP phía máy chủ.**
+
+- **Album Engine.** Ở chế độ Xử lý theo lượt, một tab giữ album bao nhiêu ảnh cũng được. `File` gốc nằm trong IndexedDB (`album-files`, khóa `tab.id:index`) nên reload không mất, còn `save()` bỏ mọi thumbnail và bitmap nên album 400 ảnh không làm phình `sessionStorage`. Trên 400 ảnh, bản lưu reload được cảnh báo thay vì lưu.
+- **Cuốn chiếu và Từng đợt.** `batchWindow` mặc định 16 và `batchStrategy` mặc định `sliding` (giữ đầy cửa sổ; ảnh xong thì nạp ảnh kế). `wave` chạy một khối, xong cả khối mới sang khối kế. Chọn được trên `#album-panel` và trong **Cài đặt → Tạo ảnh**; cửa sổ có 4 / 8 / 16.
+- **Thumbnail 128 px lười và lưới phân trang.** Thumbnail tạo bằng `createImageBitmap`, tối đa ba luồng một lúc, đóng ngay và cache trong `Map` RAM. Lưới album phân trang 60 ảnh, hiện bảy trạng thái: `waiting | queued | drawing | done | skipped | stopped | error`. Chạm ô để mở viewer Trước/Sau.
+- **Upload theo từng job.** Dispatcher tải từng ảnh ngay trước graph của nó thay vì tải cả album lúc đầu, nên máy chủ không giữ hàng trăm file tạm cùng lúc.
+- **Pacer 2 làn.** `security.py` giới hạn upload 30/phút và route GPU nặng 12/phút. Client đặt nhịp `upload` ≥2400 ms và `heavy` (`/prompt`, VLM, ZIP) ≥5600 ms, tự bật khi mở từ thiết bị khác (`authState.local === false`) và tắt trên loopback. Công tắc `#set-batch-pace` ép bật hoặc tắt.
+- **Bỏ qua ảnh này (`#skip-run`).** Một chạm hủy upload/VLM của ảnh đó hoặc ngắt đúng job GPU của nó qua `POST /mobile/batch-control {action:"skip"}`; ô chuyển `skipped` và ảnh kế tiếp chạy.
+- **Dừng tất cả (`#hard-stop`).** Hai chạm trong hai giây bật `globalHardStop`, hủy mọi `fetch`, đóng băng dispatcher, dọn queue, ngắt GPU, đóng socket VLM (Ollama `keep_alive: 0`) và dọn file tạm qua `POST /mobile/batch-control {action:"hard_stop"}`. Ảnh chưa xong chuyển `stopped`; ảnh đã xong được giữ.
+- **ZIP theo lô.** `POST /mobile/batch-album` đăng ký album (registry có giới hạn, TTL 30 phút) và `GET /mobile/batch-zip?album=<token>` stream `.zip` theo khối 256 KB, xóa file tạm trong `finally`. Album từ 20 kết quả trở xuống vẫn gói trong trình duyệt.
+- **Bảo mật và dọn file tạm.** `/mobile/batch-zip` là route nặng và nhận `?token=`, nên điện thoại tải trực tiếp qua `<a href>`. File `prepared-*` và `mask-*` xóa sau mỗi ảnh; `editor-*` giữ đến khi lô kết thúc để `/mobile/vlm-review` vẫn đọc được ảnh gốc.
+- **Cảnh báo Approval Gate.** Album trên năm ảnh mà Approval Gate đang bật sẽ nhắc chuyển sang Trực tiếp (`D`) hoặc tắt duyệt từng ảnh để lô không bị kẹt.
+
+**Audit kỹ thuật và giới hạn**
+
+- ControlNet Canny vẫn khóa (`controlnet_ready: false`); nhánh album dùng đúng graph như một lượt đơn.
+- Album giữ File trong IndexedDB; trình duyệt chế độ riêng tư hoặc hết quota sẽ chạy mà không khôi phục được sau reload.
+- `wave` chỉ bắt đầu khối mới khi khối trước đã xong hoàn toàn.
+
+### 中文
+
+**相册引擎：一个标签页容纳整本相册、逐张编辑的滑动窗口或分波、一次点击跳过与两次点击全部停止、双层限速器与服务器端 ZIP。**
+
+- **相册引擎。** 在逐张处理模式下，一个标签页可容纳任意数量的图片。原始 `File` 保存在 IndexedDB（`album-files`，键 `tab.id:index`）中，刷新不丢失；`save()` 去除所有缩略图与位图，400 张相册也不会撑爆 `sessionStorage`。超过 400 张时只标记刷新快照而不存储。
+- **滑动窗口与分波。** `batchWindow` 默认 16，`batchStrategy` 默认 `sliding`（保持窗口满载；每张完成后启动下一张）。`wave` 先跑完一组再启动下一组。两者可在 `#album-panel` 和**设置 → 创建**中选择；窗口可选 4 / 8 / 16。
+- **惰性 128 px 缩略图与分页网格。** 缩略图用 `createImageBitmap` 生成，最多三路并发，立即关闭并缓存于 RAM `Map`。相册网格每页 60 张，显示七种状态：`waiting | queued | drawing | done | skipped | stopped | error`。点按格子打开前/后查看器。
+- **逐任务上传。** 调度器在每个任务的图之前才上传该图，而不是一次性上传整本相册，因此服务器不会同时持有数百个临时文件。
+- **双层限速器。** `security.py` 限制上传每分钟 30 次、重型 GPU 路由每分钟 12 次。客户端把 `upload` 设为 ≥2400 ms、`heavy`（`/prompt`、VLM、ZIP）设为 ≥5600 ms，从其他设备打开时（`authState.local === false`）自动开启，回环关闭。`#set-batch-pace` 开关可强制开或关。
+- **跳过此图（`#skip-run`）。** 一次点击取消该图的上传/VLM，或经 `POST /mobile/batch-control {action:"skip"}` 只中断它的 GPU 任务；格子变为 `skipped`，下一张开始。
+- **全部停止（`#hard-stop`）。** 两秒内点两次会设置 `globalHardStop`，中止所有 `fetch`，冻结调度器，清空队列，中断 GPU，关闭 VLM 套接字（Ollama `keep_alive: 0`），并经 `POST /mobile/batch-control {action:"hard_stop"}` 清理临时文件。未完成的图片变为 `stopped`；已完成的保留。
+- **按批 ZIP。** `POST /mobile/batch-album` 注册相册（有界注册表，30 分钟 TTL），`GET /mobile/batch-zip?album=<token>` 以 256 KB 分块流式输出 `.zip`，在 `finally` 中删除临时文件。20 个结果及以下仍在浏览器内打包。
+- **安全与临时清理。** `/mobile/batch-zip` 是重型路由并接受 `?token=`，手机可通过 `<a href>` 直接下载。`prepared-*` 与 `mask-*` 每张后删除；`editor-*` 保留至整批结束，以便 `/mobile/vlm-review` 仍能读取原图。
+- **审批门警告。** 超过五张且审批门开启的相册会提示切换到直接（`D`）或关闭逐张审批，以免批次卡住。
+
+**技术审计与限制**
+
+- ControlNet Canny 仍锁定（`controlnet_ready: false`）；相册路径使用与单张编辑相同的图。
+- 相册把文件存入 IndexedDB；隐私模式或配额不足时会运行但刷新后无法恢复。
+- `wave` 只在上一组完全结束后才启动新组。
 
 ---
 

@@ -1,15 +1,15 @@
-# Echapic Art
+﻿# Echapic Art
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Privacy: local by default](https://img.shields.io/badge/privacy-local%20by%20default-2fb7a6.svg)](#security-and-privacy)
-[![Version](https://img.shields.io/badge/version-1.0.5-087b70.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.6-087b70.svg)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-beta-f5a623.svg)](#beta-testers-wanted)
 
-> **Beta · v1.0.5.** Echapic Art now ships two opt-in locks (Token Lock and Password Lock), a hardware-aware Windows installer and measured GPU benchmarks. Both locks are off by default, so the editor opens directly until you turn one on. **Testers wanted:** run it on your own machine, then send feedback through [GitHub Issues](https://github.com/nguyenminhhieu19nht/Echapic-Art/issues). See [Beta testers wanted](#beta-testers-wanted) below.
+> **Beta · v1.0.6.** Echapic Art now ships an **Album Engine**: one tab holds an album of images, runs a sliding window (4/8/16) or a wave, and gives you a one-tap **Skip this image** and a two-tap **Hard stop** for the whole batch. The Album Engine adds a two-lane pacer, IndexedDB album files and a server-side ZIP for big albums. The editor still opens directly until you turn on a lock. **Testers wanted:** run it on your own machine, then send feedback through [GitHub Issues](https://github.com/nguyenminhhieu19nht/Echapic-Art/issues). See [Beta testers wanted](#beta-testers-wanted) below.
 
 **Local, private Image-to-Image photo editing for Windows.** Echapic Art runs ComfyUI + Qwen Image 2.1 on your own GPU, with a mobile-first web/PWA interface. **E**dit · **Cha**nge · **Pic**ture · **Art**.
 
-**Latest release: v1.0.5 (2026-12-07)** · [Changelog](CHANGELOG.md) · [Detailed product guide](docs/PRODUCT.md)
+**Latest release: v1.0.6 (2026-12-09)** · [Changelog](CHANGELOG.md) · [Detailed product guide](docs/PRODUCT.md)
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [UI tour](docs/UI.md) · [Security](SECURITY.md) · [Landing page](https://nguyenminhhieu19nht.github.io/Echapic-Art/)
 
@@ -42,6 +42,16 @@ Echapic Art is built around **editing an image you already have**. The main work
 | **Direct** | D | Sends image + prompt + settings straight to Qwen. No forecast, VLM or approval. |
 | **Automatic** | A | The VLM chooses denoise, resolution, speed, locks and preset, then explains why. |
 | **Text-to-Image** | T | Starts from a blank canvas, shows the aspect ratio and prompt inline, draws a first draft, then switches to Manual. |
+
+### What is new in v1.0.6
+
+- **Album Engine** — in Separate-edits mode one tab holds an album of any number of images. Original Files live in IndexedDB (`album-files`) so a reload keeps them, and `save()` strips every bitmap so a 400-image album cannot fill sessionStorage.
+- **Sliding or Wave window** — the panel on `#album-panel` and **Settings → Create** pick 4 / 8 / 16 and `sliding` (keep the window full) or `wave` (a block, then the next). Default is 16 and sliding.
+- **Two-lane pacer** — uploads pace at ≥2400 ms and heavy GPU routes at ≥5600 ms, matching `security.py` (30 and 12 per minute). It turns on automatically when the editor is opened from another device (`authState.local === false`); loopback stays at 0 ms. Force it with the `#set-batch-pace` switch.
+- **Skip this image** — one tap cancels that image's upload/VLM or interrupts its exact GPU job, marks the cell `skipped` and starts the next.
+- **Hard stop** — tap twice within two seconds to wipe the queue, interrupt the GPU, close the VLM socket and clean temp files. Finished images are kept.
+- **Batch ZIP** — 20 results or fewer zip in the browser; above that the server builds a `GET /mobile/batch-zip` album ZIP and the phone downloads it directly, with `?token=` for locked remote access.
+- **Temp cleanup and review compatibility** — `prepared-*` and `mask-*` files are deleted after each image; `editor-*` stays until the album ends so `/mobile/vlm-review` can still read the source.
 
 ### What is new in v1.0.5
 
@@ -80,7 +90,7 @@ Full denoise (1.0) mask inpaint on 768 px took 163.6 s. The first run of a model
 
 ### Beta testers wanted
 
-Echapic Art v1.0.5 is looking for outside testers. If you have a Windows PC with an NVIDIA GPU (6 GB or more), try one real edit and tell us what broke:
+Echapic Art v1.0.6 is looking for outside testers. If you have a Windows PC with an NVIDIA GPU (6 GB or more), try one real edit and tell us what broke:
 
 - Install with the steps below, open `/mobile`, and run one image-to-image edit.
 - Note your GPU, VRAM, resolution, speed profile, and what you expected versus what you saw.
@@ -157,6 +167,16 @@ Echapic Art xoay quanh việc **chỉnh sửa một ảnh bạn đã có**. Lu�
 | **Tự động** | A | VLM chọn denoise, độ phân giải, tốc độ, khóa và preset, kèm lý do. |
 | **Tạo ảnh từ văn bản** | T | Bắt đầu từ canvas trống, hiện tỷ lệ khung và prompt ngay trong form, vẽ bản nháp rồi chuyển sang Thủ công. |
 
+### Mới trong v1.0.6
+
+- **Album Engine**: ở chế độ Xử lý theo lượt, một tab giữ album bao nhiêu ảnh cũng được. `File` gốc nằm trong IndexedDB (`album-files`) để reload không mất; `save()` bỏ mọi bitmap nên album 400 ảnh không làm phình sessionStorage.
+- **Cửa sổ Cuốn chiếu / Từng đợt**: panel `#album-panel` và **Cài đặt → Tạo ảnh** chọn 4 / 8 / 16 và `sliding` (giữ đầy cửa sổ) hoặc `wave` (một khối rồi khối kế). Mặc định 16 và sliding.
+- **Pacer 2 làn**: upload ≥2400 ms, route GPU nặng ≥5600 ms, khớp `security.py` (30 và 12 mỗi phút). Tự bật khi mở từ thiết bị khác (`authState.local === false`); loopback vẫn 0 ms. Công tắc `#set-batch-pace` ép bật/tắt.
+- **Bỏ qua ảnh này**: một chạm hủy upload/VLM hoặc ngắt đúng job GPU của ảnh đó, đánh dấu `skipped` rồi nạp ảnh kế tiếp.
+- **Dừng tất cả**: chạm hai lần trong hai giây để dọn queue, ngắt GPU, đóng socket VLM và dọn file tạm. Ảnh đã xong vẫn giữ.
+- **ZIP theo lô**: từ 20 kết quả trở xuống thì gói trong trình duyệt; trên 20 thì máy chủ dựng `GET /mobile/batch-zip` và điện thoại tải thẳng, kèm `?token=` khi khóa bảo mật bật.
+- **Dọn file tạm và tương thích đánh giá**: `prepared-*` và `mask-*` xoá sau mỗi ảnh; `editor-*` giữ đến khi lô kết thúc để `/mobile/vlm-review` vẫn đọc được ảnh gốc.
+
 ### Mới trong v1.0.5
 
 - **Hai khóa tuỳ chọn, mặc định tắt**: Token Lock và Password Lock độc lập. Khi cả hai tắt, trình chỉnh sửa mở thẳng và chip trên header bị ẩn; bật một trong hai trong **Cài đặt → Dữ liệu → Bảo mật**.
@@ -194,7 +214,7 @@ Mask inpaint 768 px với denoise đầy đủ (1.0) mất 163,6 s. Lần chạy
 
 ### Tìm người thử nghiệm Beta
 
-Echapic Art v1.0.5 cần tester bên ngoài. Nếu bạn có PC Windows với GPU NVIDIA (từ 6 GB), hãy thử một lượt chỉnh ảnh thật và cho biết chỗ nào hỏng:
+Echapic Art v1.0.6 cần tester bên ngoài. Nếu bạn có PC Windows với GPU NVIDIA (từ 6 GB), hãy thử một lượt chỉnh ảnh thật và cho biết chỗ nào hỏng:
 
 - Cài theo các bước dưới, mở `/mobile`, chạy một lượt image-to-image.
 - Ghi GPU, VRAM, độ phân giải, mức tốc độ, và điều bạn mong đợi so với thực tế.
@@ -261,6 +281,16 @@ Echapic Art 围绕**编辑你已有的图片**构建。主流程是图像到图�
 | **自动** | A | VLM 选择 denoise、分辨率、速度、锁定与预设，并说明理由。 |
 | **文字生成** | T | 从空白画布开始，在表单内显示比例与提示词，生成初稿后切到手动模式。 |
 
+### v1.0.6 新增
+
+- **相册引擎（Album Engine）**：在逐张处理模式下，一个标签页可容纳任意数量的图片。原始 `File` 保存在 IndexedDB（`album-files`），刷新不丢失；`save()` 去除所有位图，400 张相册也不会撑爆 sessionStorage。
+- **滑动窗口 / 分波**：`#album-panel` 与**设置 → 创建**可选 4 / 8 / 16 与 `sliding`（保持窗口满载）或 `wave`（先跑完一组再跑下一组）。默认 16、滑动。
+- **双层限速器**：上传 ≥2400 ms、重型 GPU 路由 ≥5600 ms，匹配 `security.py`（每分钟 30 与 12）。从其他设备打开时（`authState.local === false`）自动开启；回环仍为 0 ms。`#set-batch-pace` 可强制开关。
+- **跳过此图**：一次点击取消该图的上传/VLM，或只中断它的 GPU 任务，标记 `skipped` 后启动下一张。
+- **全部停止**：两秒内点两次，清空队列、中断 GPU、关闭 VLM 套接字并清理临时文件。已完成的图片保留。
+- **按批 ZIP**：20 个结果及以下在浏览器内打包；超过 20 则服务器生成 `GET /mobile/batch-zip`，手机直接下载，锁定远程访问时带 `?token=`。
+- **临时清理与评估兼容**：`prepared-*`、`mask-*` 在每张图后删除；`editor-*` 保留至整批结束，好让 `/mobile/vlm-review` 仍能读取原图。
+
 ### v1.0.5 新增
 
 - **两个可选锁，默认关闭**：令牌锁与密码锁相互独立。两者都关闭时编辑器直接打开，顶部芯片隐藏；在**设置 → 数据 → 安全**中开启任一锁。
@@ -298,7 +328,7 @@ Echapic Art 围绕**编辑你已有的图片**构建。主流程是图像到图�
 
 ### 招募 Beta 测试者
 
-Echapic Art v1.0.5 正在寻找外部测试者。如果你有一台带 NVIDIA GPU（6 GB 及以上）的 Windows PC，请实际修一张图并告诉我们哪里出问题：
+Echapic Art v1.0.6 正在寻找外部测试者。如果你有一台带 NVIDIA GPU（6 GB 及以上）的 Windows PC，请实际修一张图并告诉我们哪里出问题：
 
 - 按下方步骤安装，打开 `/mobile`，运行一次图像到图像编辑。
 - 记录 GPU、显存、分辨率、速度档位，以及你的预期与实际结果。

@@ -55,13 +55,33 @@
       <section class="section" id="source-section">
         <div class="section-head"><span class="number">01</span><h1 data-en="Source images">Ảnh gốc</h1><button class="info-button" type="button" data-info="source" aria-label="Giải thích ảnh gốc">i</button><span id="image-count" class="count">0 ảnh</span></div>
         <div id="image-list" class="image-list" aria-label="Ảnh đầu vào"></div>
+        <div id="album-panel" class="album-panel" hidden aria-label="Album ảnh">
+          <div class="album-controls">
+            <label class="select-row compact" for="batch-strategy"><span data-en="Strategy">Chiến lược</span><select id="batch-strategy">
+              <option value="sliding" data-en="Sliding">Cuốn chiếu</option>
+              <option value="wave" data-en="Wave">Từng đợt</option>
+            </select></label>
+            <label class="select-row compact" for="batch-window"><span data-en="Window">Cửa sổ</span><select id="batch-window">
+              <option value="4">4</option><option value="8">8</option><option value="16" selected>16</option>
+            </select></label>
+          </div>
+          <p id="album-progress" class="field-hint" role="status">0/0 xong · đang trong cửa sổ: 0/16</p>
+          <p id="album-gate-warning" class="field-hint gate-warning" hidden></p>
+          <p id="reload-warn" class="field-hint" hidden></p>
+          <div id="album-grid" class="album-grid" aria-label="Lưới album"></div>
+          <div class="album-pager">
+            <button type="button" id="album-prev" class="action" data-en="Previous">Trước</button>
+            <span id="album-page-label"></span>
+            <button type="button" id="album-next" class="action" data-en="Next">Sau</button>
+          </div>
+        </div>
         <div id="source-empty" class="image-field empty-image" role="button" tabindex="0" aria-label="Thêm ảnh"><strong data-en="No source images selected">Chưa chọn ảnh gốc</strong><span data-en="Add an image or paste from clipboard">Thêm ảnh hoặc dán từ clipboard</span></div>
         <div class="actions">
           <label class="action primary-file" for="source-file" data-en="Add images">Thêm ảnh<input id="source-file" type="file" accept="image/*" multiple></label>
-          <button class="action" id="source-paste" type="button" data-en="Paste image">Dán ảnh</button>
+          <button class="action with-icon" id="source-paste" type="button" aria-haspopup="dialog" aria-controls="multi-paste-dialog" aria-expanded="false" aria-label="Dán từ clipboard" data-label-en="Paste from clipboard"><svg class="paste-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6a2 2 0 0 1 2 2v1h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1V6a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9" y="2.4" width="6" height="3.6" rx="1.2" fill="currentColor"/></svg><span data-en="Paste from clipboard">Dán từ clipboard</span></button>
         </div>
+        <div id="paste-area" class="paste-area" contenteditable="true" role="textbox" aria-multiline="true" autocapitalize="off" autocomplete="off" spellcheck="false" hidden data-en="Touch and hold here, then choose Paste to add the latest clipboard image.">Chạm giữ vùng này rồi chọn Dán để đưa ảnh mới nhất trong clipboard vào tab.</div>
         <p class="field-hint" data-en="Text-to-Image lives in Editing mode: open the mode badge and choose T.">Tạo ảnh từ văn bản nằm trong Chế độ chỉnh sửa: mở huy hiệu chế độ và chọn T.</p>
-        <div class="paste-area" id="paste-area" contenteditable="true" role="textbox" aria-label="Dán ảnh từ clipboard" data-en="Touch and hold, then Paste" hidden>Chạm giữ và chọn Dán</div>
         <p class="field-message" id="source-message" role="status"></p>
         <p class="capacity-hint" id="capacity-hint" hidden></p>
         <p class="field-hint" id="image-hint">Ảnh đầu tiên quyết định kích thước kết quả. Có thể chọn nhiều ảnh cùng lúc hoặc thêm dần.</p>
@@ -178,12 +198,17 @@
           </div>
         </details>
         <div id="extra-groups" class="extra-groups manual-only"></div>
-        <button id="add-group" class="action add-group manual-only" type="button" data-en="+ Add reference group">+ Thêm nhóm ảnh phụ</button>
+        <div class="group-add-actions manual-only">
+          <button id="add-group" class="action add-group" type="button" data-en="+ Add reference group">+ Thêm nhóm ảnh phụ</button>
+          <button id="group-paste" class="action add-group with-icon" type="button" aria-haspopup="dialog" aria-controls="multi-paste-dialog" aria-expanded="false" aria-label="Dán từ clipboard" data-label-en="Paste from clipboard"><svg class="paste-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6a2 2 0 0 1 2 2v1h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1V6a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9" y="2.4" width="6" height="3.6" rx="1.2" fill="currentColor"/></svg><span data-en="Paste from clipboard">Dán từ clipboard</span></button>
+        </div>
       </section>
 
       <div class="submit-bar">
         <button type="submit" id="run" class="run">Chạy chỉnh sửa</button>
         <button type="button" id="stop-run" class="stop-run" hidden data-en="Stop">Dừng</button>
+        <button type="button" id="skip-run" class="stop-run skip-run" hidden data-en="⏭ Skip this image">⏭ Bỏ qua ảnh này</button>
+        <button type="button" id="hard-stop" class="stop-run hard-stop" hidden data-en="⏹ HARD STOP">⏹ DỪNG TẤT CẢ</button>
         <button type="button" id="progress-toggle" class="action" aria-controls="progress-details" hidden>Tiến độ</button>
         <div id="progress-details">
         <div class="submit-meta">
@@ -229,6 +254,7 @@
             </select></label>
             <button class="info-button" type="button" data-info="export" aria-label="Giải thích xuất ảnh">i</button>
           </div>
+          <button id="download-album" class="download download-all" type="button" data-en="Download current batch (ZIP)" hidden>Tải đợt hiện tại (ZIP)</button>
           <button id="download-all" class="download download-all" type="button" data-en="Download all images" hidden>Tải tất cả ảnh về</button>
         </div>
       </div>
@@ -584,6 +610,7 @@
           </div>
           <div class="settings-group">
             <label class="switch-row"><input id="set-learn" type="checkbox"><span><strong data-en="Remember repeated choices">Nhớ lựa chọn thường dùng</strong><small data-en="Local to this browser; applies to new tabs.">Chỉ lưu trong trình duyệt này và áp dụng cho tab mới.</small></span></label>
+            <label class="switch-row"><input id="set-multi-paste" type="checkbox"><span><strong data-en="Multi-image paste">Dán nhiều ảnh</strong><small data-en="Keep a tray of clipboard images and paste several at once. Off pastes only the latest image.">Giữ khay clipboard để dán nhiều ảnh cùng lúc. Tắt chỉ dán ảnh mới nhất.</small></span></label>
             <h3 data-en="Tips">Gợi ý</h3>
             <label class="switch-row"><input id="set-tips" type="checkbox"><span><strong data-en="Show tips at the bottom">Hiện tips ở cuối màn hình</strong><small data-en="A short tip rotates every 30 seconds; open the library to read all.">Tip ngắn tự đổi mỗi 30 giây; mở Kho tips để đọc tất cả.</small></span></label>
             <button id="tips-open" class="action" type="button" data-en="Open the tips library">Mở Kho tips</button>
@@ -626,6 +653,13 @@
             <label class="range-row settings-range" for="set-resolution"><span data-en="Resolution">Độ phân giải</span><input id="set-resolution" type="range" min="256" max="1536" step="32"><input id="set-resolution-number" class="range-number" type="number" min="256" max="1536" step="32" inputmode="numeric" aria-label="Nhập độ phân giải"><span class="unit">px</span></label>
             <label class="select-row" for="set-speed"><span data-en="Render speed">Tốc độ vẽ</span><select id="set-speed"><option value="fast">Nhanh · turbo 8 bước</option><option value="balanced">Cân bằng · turbo 12 bước</option><option value="max">Tối đa · base 25 bước</option></select></label>
             <p class="settings-hint" data-en="Maximum uses the base model and can take 10–15 minutes on a 6 GB card.">Tối đa dùng model base, có thể mất 10–15 phút trên card 6 GB.</p>
+          </div>
+          <div class="settings-group">
+            <h3 data-en="Album batch">Lô album</h3>
+            <label class="select-row" for="set-batch-strategy"><span data-en="Strategy">Chiến lược</span><select id="set-batch-strategy"><option value="sliding">Cuốn chiếu</option><option value="wave">Từng đợt</option></select></label>
+            <label class="select-row" for="set-batch-window"><span data-en="Window">Cửa sổ</span><select id="set-batch-window"><option value="4">4</option><option value="8">8</option><option value="16">16</option></select></label>
+            <label class="select-row" for="set-batch-pace"><span data-en="Remote pacing">Nhịp truy cập từ xa</span><select id="set-batch-pace"><option value="auto" data-en="Auto (remote only)">Tự động (chỉ khi truy cập từ xa)</option><option value="on" data-en="Always on">Luôn bật</option><option value="off" data-en="Always off">Luôn tắt</option></select></label>
+            <p class="settings-hint" data-en="Sliding keeps the window full; Wave runs a block then the next. Pacing matches the server rate limits on remote access.">Cuốn chiếu giữ cửa sổ luôn đầy; Từng đợt chạy một khối rồi sang khối kế. Nhịp khớp giới hạn tốc độ của server khi truy cập từ xa.</p>
           </div>
           <div class="settings-group">
             <h3 data-en="Export">Xuất ảnh</h3>
@@ -752,7 +786,7 @@
           </div>
         </section>
       </div>
-      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.5.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.5.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
+      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.6.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.6.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
     </div>
   </dialog>
 
@@ -888,6 +922,28 @@
       <header class="sheet-head"><button class="sheet-close" id="recipes-close" type="button" aria-label="Đóng" title="Đóng">×</button><div class="sheet-heading"><div><h2 id="recipes-title" data-en="Prompt recipes">Kho công thức</h2><p data-en="High-scoring runs from the local journal, ready to apply.">Các lượt chạy điểm cao trong nhật ký cục bộ, áp dụng một chạm.</p></div></div></header>
       <div class="sheet-body"><p class="settings-hint" id="recipes-status"></p><div id="recipes-list" class="recipes-list"></div></div>
       <footer class="sheet-foot"><button id="recipes-done" class="run" type="button" data-en="Done">Xong</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="multi-paste-dialog" class="sheet-dialog" aria-labelledby="multi-paste-title">
+    <div class="sheet narrow multi-paste-sheet">
+      <header class="sheet-head"><button class="sheet-close" id="multi-paste-close" type="button" aria-label="Đóng" title="Đóng" data-label-en="Close">×</button><div class="sheet-heading"><div><h2 id="multi-paste-title" data-en="Multi-paste tray">Khay dán nhiều ảnh</h2><p data-en="Paste several clipboard images one after another, then choose where they go.">Dán lần lượt nhiều ảnh trong clipboard, rồi chọn nơi đưa vào.</p></div></div></header>
+      <div class="sheet-body">
+        <label class="switch-row multi-paste-switch"><input id="multi-paste-enabled" type="checkbox"><span><strong data-en="Multi-image paste">Dán nhiều ảnh</strong><small data-en="Turn off to paste only the latest clipboard image.">Tắt để chỉ dán ảnh mới nhất trong clipboard.</small></span></label>
+        <p class="field-hint" data-en="Open the clipboard on your keyboard and tap each image you need, one after another.">Mở khay Clipboard trên bàn phím và chạm lần lượt từng ảnh cần dán.</p>
+        <div id="multi-paste-zone" class="multi-paste-zone" contenteditable="true" role="textbox" aria-multiline="true" inputmode="text" autocapitalize="off" autocomplete="off" spellcheck="false" tabindex="0" aria-label="Dán ảnh từ clipboard" data-label-en="Paste images from the clipboard" data-placeholder="Mở khay Clipboard trên bàn phím và chạm lần lượt từng ảnh cần dán"></div>
+        <div class="multi-paste-actions">
+          <button id="multi-paste-latest" class="action" type="button" data-en="Get the latest image">Lấy ảnh mới nhất</button>
+          <button id="multi-paste-clear" class="action danger" type="button" data-en="Clear all">Xóa tất cả</button>
+        </div>
+        <p id="multi-paste-status" class="field-hint" role="status"></p>
+        <p id="multi-paste-empty" class="field-hint" data-en="The tray is empty. Paste images from the keyboard clipboard.">Khay đang trống. Hãy dán ảnh từ khay Clipboard của bàn phím.</p>
+        <div id="multi-paste-grid" class="multi-paste-grid" aria-live="polite"></div>
+      </div>
+      <footer class="sheet-foot">
+        <button id="multi-paste-source" class="run" type="button" data-en="Paste as source">Dán làm ảnh gốc</button>
+        <button id="multi-paste-group" class="action" type="button" data-en="Add to reference group">Thêm vào ảnh nhóm</button>
+      </footer>
     </div>
   </dialog>
 </body>

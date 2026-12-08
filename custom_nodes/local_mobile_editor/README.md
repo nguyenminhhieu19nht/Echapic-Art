@@ -1,6 +1,6 @@
 # Echapic Art — `local_mobile_editor`
 
-> Version **1.0.5** (2026-12-07). This custom node serves the `/mobile` PWA (alias `/editor`) and the JSON routes used by the editor. Its core service is local, private **image-to-image** editing; SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools. Two opt-in locks (Token Lock, Password Lock) are off by default.
+> Version **1.0.6** (2026-12-08). This custom node serves the `/mobile` PWA (alias `/editor`) and the JSON routes used by the editor. Its core service is local, private **image-to-image** editing; SAM 3.1, BiRefNet, Text-to-Image and the VLM are supporting tools. v1.0.6 adds the **Album Engine**: batch skip/hard-stop and a server-side ZIP. Two opt-in locks (Token Lock, Password Lock) are off by default.
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 
@@ -16,6 +16,7 @@ This node serves local, private **image-to-image** editing as the core service; 
 - Builds the Qwen Image 2.1 graph and adds the `LcimSmartQwenImage21` and `LcimEmptyQwenLatent` nodes.
 - Adds VLM analysis, forecast, autotune, review, reports, recipes and the run journal.
 - Adds SAM 3.1 mask, BiRefNet cutout, VRAM release, maintenance cleanup and privacy purge routes.
+- Adds the Album Engine routes: batch skip/hard-stop (`/mobile/batch-control`), the album registry (`/mobile/batch-album`) and the streaming ZIP (`/mobile/batch-zip`).
 - Keeps records in `data/` (ignored by Git): `run-journal.jsonl`, `reports.jsonl`.
 - Adds opt-in Token Lock and Password Lock routes (`/mobile/security/*`), with `auth-config.json` and `auth-token.txt` in `data/`. Both locks are off by default; `Reset-Auth.bat` deletes the config.
 
@@ -45,11 +46,15 @@ This node serves local, private **image-to-image** editing as the core service; 
 | POST | `/mobile/vram/release` | Ollama `keep_alive: 0`, empty cache |
 | POST | `/mobile/maintenance/cleanup` | Delete editor temp files |
 | POST | `/mobile/privacy/purge` | Delete journal, reports and temp files |
+| POST | `/mobile/batch-control` | `skip` one prompt or `hard_stop` the whole album |
+| POST | `/mobile/batch-album` | Register an album's image refs, return a token |
+| GET | `/mobile/batch-zip` | Stream the registered album as one ZIP |
 
 ### Client behaviour that matters
 
 - **Four editing modes**: Manual (`M`), Direct (`D`), Automatic (`A`), Text-to-Image (`T`). T hides the source/mask cards and shows the ratio inline; after the draft the tab switches to Manual.
 - **Mask drafts**: painted regions are saved to IndexedDB under `tab.id:image-fingerprint`, debounced 0.7 s, restored on reload, deleted on image change/clear/disable.
+- **Album Engine**: in Separate edits one tab holds an album. Files live in IndexedDB (`album-files`), thumbnails are lazy 128 px, a sliding/wave window of 4/8/16 runs jobs, uploads happen per job and temp files are cleaned per image. One tap skips the current image; two taps hard-stop the album.
 - **App background**: an image/GIF is stored as a Blob in IndexedDB (`qwen-editor-app-bg-v1`), with opacity, blur, readability overlay, fit, X/Y offset, zoom/crop, position and scroll. It is never uploaded.
 - **Forecast** is debounced 1.6 s and keyed by image URL, prompt, mask version and settings; it is cancelled on submit/tab switch.
 - **Colour fidelity** runs client-side: original pixels outside the mask + CIELAB Reinhard match on a/b + optional chroma/luminosity blend. The result uses a blob `displayUrl`, so the session snapshot is not bloated.

@@ -1,6 +1,6 @@
 # Echapic Art — Product Guide
 
-**Version 1.0.5 · 2026-12-07**
+**Version 1.0.6 · 2026-12-08**
 
 This is the detailed product document. For a quick scan, start with [`../README.md`](../README.md). For installation, see [`SETUP.md`](SETUP.md); for the feature/settings reference, [`FEATURES.md`](FEATURES.md); for screenshots, [`UI.md`](UI.md).
 
@@ -137,6 +137,15 @@ The app reads VRAM from `/system_stats` and applies a hardware tier once (resolu
 - Multiple tabs with independent images, prompt, progress and results.
 - PWA install; background sync of running jobs; local notifications (not server push).
 - **English is the default**; Vietnamese and Chinese are one tap away. The repo docs follow the same order: English → Tiếng Việt → 中文.
+
+#### 5.9 Album Engine
+
+- **One tab, one album** — in Separate edits, each image is a separate job inside the tab's album. Any number of images stage from Add images or the paste tray; the original Files live in IndexedDB (`album-files`) and reload keeps them.
+- **Sliding or wave** — `sliding` (default) keeps the window full; `wave` drains a block before the next. The window is 4 / 8 / 16, default 16, set on `#album-panel` or in Settings → Create.
+- **Lazy thumbnails and a paged grid** — 128 px thumbnails built three at a time, a 60-per-page grid and seven states (`waiting | queued | drawing | done | skipped | stopped | error`).
+- **Skip and Hard stop** — one tap cancels the current image and starts the next; two taps within two seconds stop the whole album, wiping the queue, interrupting the GPU and closing the VLM socket. Finished images are kept.
+- **Two-lane pacer** — uploads pace at ≥2400 ms and heavy GPU routes at ≥5600 ms, matching the server limits; automatic on remote access, off on loopback.
+- **Batch ZIP** — 20 results or fewer zip in the browser; above that the server builds a ZIP and streams it, accepting `?token=` for locked remote access.
 
 ### 6. Technical audit
 
@@ -338,6 +347,15 @@ App đọc VRAM từ `/system_stats`, áp hồ sơ phần cứng một lần (đ
 - Cài PWA; nhớ job đang chạy; thông báo cục bộ (không phải push server).
 - **Mặc định tiếng Anh**; Tiếng Việt và 中文 trong một chạm. Tài liệu repo theo thứ tự English → Tiếng Việt → 中文.
 
+#### 5.9 Album Engine
+
+- **Một tab, một album** — ở chế độ Xử lý theo lượt, mỗi ảnh là một job riêng trong album của tab. Bao nhiêu ảnh cũng nạp từ Thêm ảnh hoặc khay dán; `File` gốc nằm trong IndexedDB (`album-files`) nên reload vẫn giữ.
+- **Cuốn chiếu hoặc Từng đợt** — `sliding` (mặc định) giữ đầy cửa sổ; `wave` xong cả khối mới sang khối kế. Cửa sổ 4 / 8 / 16, mặc định 16, đặt trên `#album-panel` hoặc trong Cài đặt → Tạo ảnh.
+- **Thumbnail lười và lưới phân trang** — thumbnail 128 px dựng ba luồng một lúc, lưới 60 ảnh/trang, bảy trạng thái (`waiting | queued | drawing | done | skipped | stopped | error`).
+- **Bỏ qua và Dừng tất cả** — một chạm hủy ảnh hiện tại và nạp ảnh kế; hai chạm trong hai giây dừng cả album, dọn queue, ngắt GPU và đóng socket VLM. Ảnh đã xong được giữ.
+- **Pacer 2 làn** — upload ≥2400 ms, route GPU nặng ≥5600 ms, khớp giới hạn server; tự bật khi truy cập từ xa, tắt trên loopback.
+- **ZIP theo lô** — từ 20 kết quả trở xuống thì gói trong trình duyệt; trên 20 máy chủ dựng ZIP và stream, nhận `?token=` khi khóa bảo mật bật.
+
 ### 6. Audit kỹ thuật
 
 #### 6.1 ControlNet Canny (tạm khóa)
@@ -537,6 +555,15 @@ ComfyUI 127.0.0.1:8188
 - 多标签，各自保存图片、提示词、进度与结果。
 - 可安装 PWA；记住运行中的任务；本地通知（非服务器推送）。
 - **默认英语**；越南语和中文一键切换。仓库文档同样按 English → Tiếng Việt → 中文 排列。
+
+#### 5.9 相册引擎
+
+- **一个标签页，一本相册** — 在逐张处理模式下，每张图是标签页相册中的一个独立任务。可从添加图片或粘贴托盘载入任意数量；原始 `File` 保存在 IndexedDB（`album-files`），刷新仍保留。
+- **滑动窗口或分波** — `sliding`（默认）保持窗口满载；`wave` 先跑完一组再进入下一组。窗口 4 / 8 / 16，默认 16，可在 `#album-panel` 或设置 → 创建中设置。
+- **惰性缩略图与分页网格** — 128 px 缩略图三路并发生成，网格每页 60 张，七种状态（`waiting | queued | drawing | done | skipped | stopped | error`）。
+- **跳过与全部停止** — 一次点击取消当前图并启动下一张；两秒内点两次停止整个相册，清空队列、中断 GPU 并关闭 VLM 套接字。已完成的图片保留。
+- **双层限速器** — 上传 ≥2400 ms、重型 GPU 路由 ≥5600 ms，与服务器限制一致；远程访问自动开启，回环关闭。
+- **按批 ZIP** — 20 个结果及以下在浏览器内打包；超过 20 由服务器生成 ZIP 并流式传输，锁定远程访问时接受 `?token=`。
 
 ### 6. 技术审计
 

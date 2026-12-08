@@ -3,9 +3,14 @@ const STORAGE_KEY = "qwen-editor-workspaces-v2";
 const SETTINGS_KEY = "qwen-editor-settings-v1";
 const PENDING_KEY = "qwen-editor-pending-jobs-v1";
 const MODEL_SLOTS = 16;
-// Separate-edit tabs may keep five image rounds queued/processing at once.
-// Anything beyond that waits for a free slot instead of overloading the 6 GB GPU.
-const MAX_SEQUENCE_JOBS = 5;
+// v1.0.6 Album Engine: one album tab can hold any number of source images.
+// Jobs run inside a sliding window instead of a hard five-job queue cap.
+// Only cleanups (not uploads) are bounded, so a 400-image album cannot fill
+// sessionStorage with bitmaps.
+const ALBUM_RELOAD_LIMIT = 400;
+const ALBUM_PAGE = 60;
+const ALBUM_THUMB = 128;
+const BATCH_STATES = ["waiting", "queued", "drawing", "done", "skipped", "stopped", "error"];
 const clientId = sessionStorage.getItem("qwen-editor-client-v2") || crypto.randomUUID();
 sessionStorage.setItem("qwen-editor-client-v2", clientId);
 // Headless end-to-end tests drive the same UI; ?e2e=1 skips the human
@@ -73,7 +78,7 @@ const DEFAULT_SETTINGS = {
     vlm: true, vlmRoles: true, thinking: true, translate: true, preset: "balanced", forecast: true,
     approve: false, vibrate: true, compact: false,
     featureMask: true, featureOutpaint: true, brush: 40, offset: true, offsetSize: 34, tolerance: 28, maskSnap: true,
-    outpaint: "auto", denoise: 70, tips: true,
+    outpaint: "auto", denoise: 70, tips: true, multiPaste: true,
     background: true, notify: false, learn: false, autoReview: false,
     editMode: "manual", habits: {},
     // v1.0.3
@@ -81,6 +86,9 @@ const DEFAULT_SETTINGS = {
     controlnet: true, controlStrength: 0.55, autoDeleteInputs: false, autoCleanTemp: true,
     noPromptLog: false, offlineMode: false, networkLog: true, hardwareTier: "auto",
     tierApplied: false, recipeScore: 80, confirmChanges: true,
+    // v1.0.6 Album Engine: slide or wave a window of images, and pace the two
+    // lanes that `security.py` rate-limits (uploads and heavy GPU routes).
+    batchWindow: 16, batchStrategy: "sliding", batchPace: "auto",
     // App background: the image/GIF itself lives in IndexedDB, not localStorage.
     appBg: false, bgOpacity: 55, bgBlur: 6, bgDim: 35, bgFit: "cover", bgPosition: "center", bgScroll: false,
     bgX: 0, bgY: 0, bgZoom: 100,
@@ -813,6 +821,15 @@ const FEATURE_INFO = {
             en: `<h3>What it does</h3><p>Set an image or GIF behind the whole interface, including the Settings dialog. The file stays in this browser in IndexedDB and is never uploaded to the server.</p><h3>How to use it</h3><ol><li>Open <strong>Settings → General → App background</strong>.</li><li>Choose an image or GIF (about 12 MB max).</li><li>Turn on <strong>Show app background</strong>.</li><li>Adjust <strong>Opacity</strong>, <strong>Blur</strong> and the <strong>Readability overlay</strong> so text stays legible.</li><li>Pick <strong>Fit</strong> (cover, contain, stretch, tile), <strong>Position</strong>, <strong>Horizontal/Vertical offset</strong> and <strong>Zoom / crop</strong> to frame the part you want.</li><li>Turn on <strong>Scroll with the page</strong> if the image should move with the content.</li><li>Use <strong>Reset adjustments</strong> to return every value to the default while keeping the file.</li></ol><h3>Tips</h3><ul><li>Dark, low-detail images keep the UI readable.</li><li>Large GIFs drain phone batteries; use a small GIF or a still image.</li><li>The background is decoration only and never changes the image you are editing.</li></ul><div class="info-tip"><strong>Remove background</strong> deletes the file from the browser; the switch only hides it temporarily.</div>`,
         },
     },
+    album: {
+        group: "edit",
+        title: { vi: "Album Engine", en: "Album Engine" },
+        summary: { vi: "Một tab giữ nhiều ảnh, chạy theo cửa sổ trượt và dọn file tạm sau mỗi ảnh.", en: "One tab holds many images, runs a sliding window and cleans temp files per image." },
+        body: {
+            vi: `<h3>Nó làm gì?</h3><p>Ở chế độ <strong>Xử lý theo lượt</strong>, mỗi ảnh gốc là một lượt chỉnh sửa riêng trong <strong>album</strong> của tab. Album nhận không giới hạn ảnh từ nút Thêm ảnh hoặc Dán từ clipboard; File gốc được lưu trong IndexedDB để reload không mất.</p><h3>Cuốn chiếu và Từng đợt</h3><ul><li><strong>Cuốn chiếu</strong> (mặc định): giữ đầy cửa sổ, ảnh vừa xong thì nạp ảnh kế tiếp ngay.</li><li><strong>Từng đợt</strong>: chạy một khối, xong cả khối mới sang khối sau.</li><li><strong>Cửa sổ</strong> 4 / 8 / 16 chọn số ảnh chạy cùng lúc; mặc định 16.</li></ul><h3>Skip và Dừng hẳn</h3><ul><li><strong>⏭ Bỏ qua ảnh này</strong>: dừng đúng ảnh đang vẽ (hủy upload/VLM hoặc ngắt job trên GPU) rồi nạp ảnh kế tiếp.</li><li><strong>⏹ DỪNG TẤT CẢ</strong>: chạm hai lần liên tiếp; dọn queue, ngắt GPU, đóng VLM và dọn file tạm. Ảnh đã xong vẫn được giữ.</li></ul><div class="info-tip">Album ít hơn 20 kết quả thì ZIP tạo ngay trong trình duyệt. Trên 20 ảnh, máy chủ tự gói ZIP và điện thoại tải thẳng.</div>`,
+            en: `<h3>What it does</h3><p>In <strong>Separate edits</strong> mode, each source image is its own edit inside the tab's <strong>album</strong>. The album takes any number of images from Add images or Paste from clipboard; the original Files are stored in IndexedDB so a reload does not lose them.</p><h3>Sliding and Wave</h3><ul><li><strong>Sliding</strong> (default): keep the window full; when one image finishes the next starts immediately.</li><li><strong>Wave</strong>: run a block, finish the whole block, then start the next.</li><li><strong>Window</strong> 4 / 8 / 16 picks how many images run at once; the default is 16.</li></ul><h3>Skip and Hard stop</h3><ul><li><strong>⏭ Skip this image</strong>: stop only the image being drawn (cancel its upload/VLM, or interrupt its GPU job) and start the next.</li><li><strong>⏹ HARD STOP</strong>: tap twice within two seconds; it wipes the queue, interrupts the GPU, closes the VLM socket and cleans temp files. Finished images are kept.</li></ul><div class="info-tip">An album with 20 results or fewer zips in the browser. Above 20, the server packs the ZIP and the phone downloads it directly.</div>`,
+        },
+    },
     theme: {
         group: "app",
         title: { vi: "Theme sáng và tối", en: "Light and dark themes" },
@@ -832,10 +849,11 @@ const FEATURE_INFO = {
         },
     },
 };
-const INFO_ORDER = ["editmode", "source", "prompt", "resolution", "speed", "mask", "sam", "brush", "offset", "denoise", "locks", "outpaint", "background", "vlm", "forecast", "approval", "result", "export", "server", "remote", "theme", "appbg", "tips"];
+const INFO_ORDER = ["editmode", "source", "prompt", "resolution", "speed", "mask", "sam", "brush", "offset", "denoise", "locks", "outpaint", "background", "album", "vlm", "forecast", "approval", "result", "export", "server", "remote", "theme", "appbg", "tips"];
 const INFO_GROUPS = {
     start: { vi: "Bắt đầu", en: "Getting started" },
     region: { vi: "Vùng chọn và khung", en: "Region and framing" },
+    edit: { vi: "Album và lô ảnh", en: "Album and batch" },
     ai: { vi: "VLM và duyệt", en: "VLM and approval" },
     result: { vi: "Kết quả và máy chủ", en: "Results and server" },
     app: { vi: "Giao diện và gợi ý", en: "Appearance and tips" },
@@ -1045,6 +1063,7 @@ function applyPreferences() {
     $(".advanced").setAttribute("aria-label", $(".advanced").title);
     applyAvatar();
     renderSettings();
+    renderPasteLabels();
     renderTips();
     render();
 }
@@ -1081,6 +1100,17 @@ function renderSettings() {
     $("#set-notify").checked = settings.notify;
     $("#set-tips").checked = settings.tips;
     $("#set-learn").checked = settings.learn;
+    const multiPasteOn = settings.multiPaste !== false;
+    const multiPasteSetting = $("#set-multi-paste");
+    if (multiPasteSetting) multiPasteSetting.checked = multiPasteOn;
+    const multiPasteDialogToggle = $("#multi-paste-enabled");
+    if (multiPasteDialogToggle) multiPasteDialogToggle.checked = multiPasteOn;
+    const batchStrategy = $("#set-batch-strategy");
+    if (batchStrategy) batchStrategy.value = settings.batchStrategy || "sliding";
+    const batchWindow = $("#set-batch-window");
+    if (batchWindow) batchWindow.value = String(settings.batchWindow || 16);
+    const batchPace = $("#set-batch-pace");
+    if (batchPace) batchPace.value = settings.batchPace || "auto";
     $("#set-auto-review").checked = settings.autoReview;
     const bgOn = $("#set-app-bg");
     if (bgOn) bgOn.checked = Boolean(settings.appBg);
@@ -1302,6 +1332,21 @@ function bindSettings() {
         saveSettings();
     });
     $("#set-outpaint").addEventListener("change", event => { settings.outpaint = event.target.value; saveSettings(); });
+    const batchSelect = (id, key, transform = value => value) =>
+        $(id)?.addEventListener("change", event => {
+            settings[key] = transform(event.target.value);
+            saveSettings();
+            for (const tab of tabs) {
+                if (tab.busy) continue;
+                if (key === "batchStrategy") tab.batchStrategy = settings.batchStrategy;
+                if (key === "batchWindow") tab.batchWindow = settings.batchWindow;
+            }
+            save();
+            renderAlbum();
+        });
+    batchSelect("#set-batch-strategy", "batchStrategy");
+    batchSelect("#set-batch-window", "batchWindow", value => Number(value) || 16);
+    batchSelect("#set-batch-pace", "batchPace");
     $("#set-denoise").addEventListener("input", event => {
         settings.denoise = Number(event.target.value);
         $("#set-denoise-number").value = settings.denoise;
@@ -1361,6 +1406,30 @@ function bindSettings() {
     bindSheet("#background-dialog", "#background-open", ["#background-close", "#background-done"]);
     $("#server-chip").addEventListener("click", refreshServerStatus);
     $("#stop-run").addEventListener("click", stopJob);
+    $("#skip-run")?.addEventListener("click", skipCurrentImage);
+    $("#hard-stop")?.addEventListener("click", event => hardStopAlbum(event.currentTarget));
+    $("#batch-strategy")?.addEventListener("change", event => {
+        const tab = selected();
+        if (!tab || tab.busy) return;
+        tab.batchStrategy = event.target.value;
+        save();
+        renderAlbum();
+    });
+    $("#batch-window")?.addEventListener("change", event => {
+        const tab = selected();
+        if (!tab || tab.busy) return;
+        tab.batchWindow = Number(event.target.value) || 16;
+        save();
+        renderAlbum();
+    });
+    $("#album-prev")?.addEventListener("click", () => {
+        const tab = selected();
+        if (tab) { tab.albumPage = Math.max(0, (tab.albumPage || 0) - 1); renderAlbum(); }
+    });
+    $("#album-next")?.addEventListener("click", () => {
+        const tab = selected();
+        if (tab) { tab.albumPage = (tab.albumPage || 0) + 1; renderAlbum(); }
+    });
     $("#forecast-refresh").addEventListener("click", () => {
         const tab = selected();
         if (!tab) return;
@@ -1439,7 +1508,7 @@ function newTab() {
     const preferredMode = habit("editMode", settings.editMode || "manual");
     return { id: crypto.randomUUID(), number: nextNumber++, name: "", mode: "sequence", images: [], extraGroups: [], prompt: "", avoid: "",
         resolution: settings.resolution, speed: habit("speed", settings.speed), result: null, results: [], resultIndex: null, before: null, view: "after", busy: false, jobId: null,
-        sequenceJobs: [], nextRound: 0, batchSeed: null, traceTargets: [], vlmStatus: "idle", vlmTargetId: null, vlmExpected: false,
+        sequenceJobs: [], batchSeed: null, traceTargets: [], vlmStatus: "idle", vlmTargetId: null, vlmExpected: false,
         batchPrompt: null, batchAvoid: null, batchResolution: null,
         outpaint: false, outpaintRatio: settings.outpaint, denoise: settings.denoise, structure: false, subject: false,
         vlmStrength: false, bgReplace: false, bgPrompt: "", protect: false,
@@ -1449,16 +1518,27 @@ function newTab() {
         editMode: preferredMode === "create" ? "text" : preferredMode,
         toolsHidden: Boolean(habit("toolsHidden", false)),
         progressHidden: Boolean(habit("progressHidden", false)),
-        startedAt: 0, stage: "", percent: null, remaining: "", status: "Sẵn sàng", state: "Chưa có ảnh" };
+        startedAt: 0, stage: "", percent: null, remaining: "", status: "Sẵn sàng", state: "Chưa có ảnh",
+        // v1.0.6 Album Engine state. states/temps mirror tab.images one-to-one;
+        // windowStart marks the first image not yet launched by the dispatcher.
+        states: [], temps: [], batchStrategy: settings.batchStrategy || "sliding",
+        batchWindow: settings.batchWindow || 16, windowStart: 0, albumePage: 0, globalHardStop: false };
 }
 
 function selected() { return tabs.find(tab => tab.id === selectedId); }
 
 function savedImages(images) {
-    return images.filter(image => image.uploaded).map(image => ({
-        name: image.name, uploaded: image.uploaded,
-        url: image.url.startsWith("blob:") ? inputURL(image.uploaded) : image.url,
-    }));
+    return images.map((image, index) => {
+        if (!image.uploaded && !image.stored) return null;
+        // The File itself and every bitmap live in IndexedDB or RAM, never in
+        // the session snapshot; a 400-image album would blow the quota otherwise.
+        return {
+            name: image.name, uploaded: image.uploaded || null,
+            index: image.index ?? index, stored: Boolean(image.stored),
+            width: image.width || 0, height: image.height || 0,
+            url: image.uploaded && image.url?.startsWith("blob:") ? inputURL(image.uploaded) : image.url,
+        };
+    }).filter(Boolean);
 }
 
 function persistableResult(result) {
@@ -1468,40 +1548,68 @@ function persistableResult(result) {
 }
 
 function save() {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ selectedId, nextNumber, tabs: tabs.map(tab => ({
-        ...tab, maskCanvas: undefined, maskHistory: undefined, maskRedo: undefined, traceFallback: undefined, overlay: undefined, edgeMap: undefined,
-        result: persistableResult(tab.result), results: (tab.results || []).map(persistableResult),
-        images: savedImages(tab.images), extraGroups: tab.extraGroups.map(group => ({
-            ...group, images: savedImages(group.images),
-        })),
-    })) }));
+    const heavy = tab => {
+        const count = (tab.images || []).length;
+        // Past the reload limit the snapshot would be huge and slow to parse, so
+        // the album itself is not persisted; the tab warns the user instead.
+        const persistAlbum = count <= ALBUM_RELOAD_LIMIT;
+        if (!persistAlbum) tab.reloadWarn = count;
+        else tab.reloadWarn = 0;
+        return { ...tab, maskCanvas: undefined, maskHistory: undefined, maskRedo: undefined, traceFallback: undefined, overlay: undefined, edgeMap: undefined,
+            result: persistableResult(tab.result), results: (tab.results || []).map(persistableResult),
+            images: persistAlbum ? savedImages(tab.images) : [],
+            extraGroups: tab.extraGroups.map(group => ({
+                ...group, images: savedImages(group.images),
+            })),
+        };
+    };
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ selectedId, nextNumber, tabs: tabs.map(heavy) }));
 }
 
 function restore() {
     try {
         const data = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
         if (Array.isArray(data.tabs)) {
-            tabs = data.tabs.filter(tab => tab && typeof tab.id === "string").map(tab => ({
-                ...newTab(), ...tab, images: (tab.images || []).filter(image => image.uploaded),
+            tabs = data.tabs.filter(tab => tab && typeof tab.id === "string").map(tab => {
+                const states = (tab.states || []).map((state, index) => BATCH_STATES.includes(state) ? state
+                    : ((tab.results || [])[index]?.url ? "done" : "waiting"));
+                // A task that was uploading when the page saved has no prompt_id,
+                // so it must return to waiting and be relaunched by the dispatcher.
+                const live = new Set((tab.sequenceJobs || []).filter(job => job.id).map(job => job.index));
+                states.forEach((state, index) => {
+                    if (state === "queued" || state === "drawing") {
+                        if (!live.has(index)) states[index] = "waiting";
+                    }
+                });
+                return {
+                ...newTab(), ...tab, images: (tab.images || []).filter(image => image.uploaded || image.stored),
                 extraGroups: (tab.extraGroups || []).map(group => ({
-                    ...group, images: (group.images || []).filter(image => image.uploaded),
+                    ...group, images: (group.images || []).filter(image => image.uploaded || image.stored),
                 })),
                 traceTargets: (tab.traceTargets || []).filter(target => target?.id),
                 vlmStatus: "idle", vlmTargetId: null,
                 sequenceJobs: (tab.sequenceJobs || []).filter(job => job.id), scheduling: false,
-                nextRound: Math.min(tab.nextRound || 0, ...(tab.sequenceJobs || []).filter(job => !job.id).map(job => job.index)),
-                busy: Boolean(tab.jobId || tab.sequenceJobs?.length ||
-                    (tab.mode === "sequence" && tab.nextRound < tab.totalRounds)),
+                states, temps: (tab.temps || []).map(() => null),
+                batchStrategy: tab.batchStrategy || settings.batchStrategy || "sliding",
+                batchWindow: tab.batchWindow || settings.batchWindow || 16,
+                windowStart: Math.max(0, states.indexOf("waiting")),
+                albumPage: 0,
+                globalHardStop: false,
+                busy: Boolean(tab.jobId || live.size ||
+                    (tab.mode === "sequence" && states.includes("waiting"))),
                 maskCanvas: null, maskHistory: [], maskRedo: [], maskView: null,
                 speed: tab.speed || (tab.quality === false ? "fast" : "balanced"),
                 outpaint: Boolean(tab.outpaint), denoise: tab.denoise || settings.denoise,
-            }));
+                };
+            });
             nextNumber = Math.max(data.nextNumber || 1, ...tabs.map(tab => tab.number + 1));
             selectedId = data.selectedId;
         }
     } catch { sessionStorage.removeItem(STORAGE_KEY); }
     if (!tabs.length) tabs.push(newTab());
     if (!tabs.some(tab => tab.id === selectedId)) selectedId = tabs[0].id;
+    // Re-open the original Files a reloaded album needs before any dispatch.
+    for (const tab of tabs) albumRestoreFiles(tab).catch(() => {});
     if (settings.maskDraft) {
         // Restore painted regions from IndexedDB after the session snapshot.
         Promise.all(tabs.filter(tab => tab.images.length).map(async tab => {
@@ -1693,6 +1801,7 @@ function closeTab(id) {
     if (index < 0 || tabs[index].busy) return;
     tabs[index].images.forEach(releaseImage);
     tabs[index].extraGroups.forEach(group => group.images.forEach(releaseImage));
+    albumClearTab(tabs[index]);
     tabs.splice(index, 1);
     if (!tabs.length) tabs.push(newTab());
     if (selectedId === id) selectedId = tabs[Math.min(index, tabs.length - 1)].id;
@@ -1752,7 +1861,12 @@ function renderImageRows(list, images, busy, refresh, groupNumber = 0) {
 
 function renderImages() {
     const tab = selected();
-    renderImageRows($("#image-list"), tab.images, tab.busy, renderImages);
+    // Keep the movable rows for reference ordering in Combine. In sequence they
+    // are only built for modest albums; the paginated grid above carries the
+    // state of a large batch without building thousands of rows.
+    if (tab.mode !== "sequence" || tab.images.length <= ALBUM_PAGE) renderImageRows($("#image-list"), tab.images, tab.busy, renderImages);
+    else $("#image-list").replaceChildren();
+    $("#image-list").hidden = tab.mode === "sequence" && tab.images.length > ALBUM_PAGE;
     $("#source-empty").hidden = tab.images.length > 0;
     $("#image-count").textContent = text(`${tab.images.length} ảnh`, `${tab.images.length} image${tab.images.length === 1 ? "" : "s"}`);
     $("#image-hint").hidden = tab.mode === "sequence";
@@ -1760,8 +1874,87 @@ function renderImages() {
     $("#source-file").disabled = tab.busy;
     $("#source-paste").disabled = tab.busy;
     renderCapacity();
+    renderAlbum();
     renderMask();
     renderStatus();
+}
+
+/* ---------- Album panel (v1.0.6) ---------- */
+function albumStateLabel(state) {
+    return {
+        waiting: text("Chờ", "Waiting"), queued: text("Đã xếp", "Queued"),
+        drawing: text("Đang vẽ", "Drawing"), done: text("Xong", "Done"),
+        skipped: text("Bỏ qua", "Skipped"), stopped: text("Đã dừng", "Stopped"),
+        error: text("Lỗi", "Error"),
+    }[state] || state;
+}
+
+function renderAlbum() {
+    const tab = selected();
+    const panel = $("#album-panel");
+    if (!panel) return;
+    panel.hidden = tab.mode !== "sequence" || !tab.images.length;
+    if (panel.hidden) return;
+    const total = tab.images.length;
+    const done = tab.states.filter(state => state === "done").length;
+    const pageCount = Math.max(1, Math.ceil(total / ALBUM_PAGE));
+    tab.albumPage = Math.min(Math.max(0, tab.albumPage || 0), pageCount - 1);
+    $("#batch-strategy").value = tab.batchStrategy || "sliding";
+    $("#batch-window").value = String(tab.batchWindow || 16);
+    const gate = $("#album-gate-warning");
+    if (gate) {
+        gate.hidden = !(total > 5 && settings.approve);
+        gate.textContent = total > 5 && settings.approve
+            ? text("Approval Gate đang bật cho lô lớn. Chuyển sang chế độ Trực tiếp (D) hoặc tắt duyệt từng ảnh để lô không bị kẹt.",
+                "Approval Gate is on for a big album. Switch to Direct (D) or turn off per-image approval so the batch does not stall.")
+            : "";
+    }
+    const active = (tab.sequenceJobs || []).length;
+    $("#album-progress").textContent = text(`${done}/${total} xong · đang trong cửa sổ: ${active}/${tab.batchWindow || 16}`,
+        `${done}/${total} done · in window: ${active}/${tab.batchWindow || 16}`);
+    $("#album-page-label").textContent = text(`Trang ${tab.albumPage + 1}/${pageCount}`, `Page ${tab.albumPage + 1}/${pageCount}`);
+    const warn = $("#reload-warn");
+    if (warn) {
+        warn.hidden = !tab.reloadWarn;
+        warn.textContent = tab.reloadWarn
+            ? text(`Lô ${tab.reloadWarn} ảnh vượt giới hạn lưu reload; đóng tab sẽ không khôi phục lại được.`,
+                `Album has ${tab.reloadWarn} images past the reload limit; closing the tab will not restore it.`)
+            : "";
+    }
+    $("#album-prev").disabled = tab.albumPage === 0;
+    $("#album-next").disabled = tab.albumPage >= pageCount - 1;
+    const grid = $("#album-grid");
+    grid.replaceChildren();
+    const start = tab.albumPage * ALBUM_PAGE;
+    for (let index = start; index < Math.min(total, start + ALBUM_PAGE); index++) {
+        const image = tab.images[index];
+        const cell = document.createElement("button");
+        cell.type = "button";
+        cell.className = `album-cell state-${tab.states[index] || "waiting"}`;
+        cell.dataset.index = String(index);
+        cell.title = text(`Ảnh ${index + 1} · ${albumStateLabel(tab.states[index])}`, `Image ${index + 1} · ${albumStateLabel(tab.states[index])}`);
+        const thumb = document.createElement("img");
+        thumb.src = image.thumb || image.url || (image.uploaded ? inputURL(image.uploaded) : "");
+        thumb.alt = text(`Ảnh ${index + 1}`, `Image ${index + 1}`);
+        thumb.loading = "lazy";
+        const badge = document.createElement("span");
+        badge.className = "album-badge";
+        badge.textContent = albumStateLabel(tab.states[index] || "waiting");
+        const order = document.createElement("span");
+        order.className = "album-order";
+        order.textContent = String(index + 1);
+        cell.append(thumb, badge, order);
+        cell.addEventListener("click", () => openImageViewer(thumb.src, thumb.alt));
+        grid.append(cell);
+    }
+}
+
+function albumSetState(tab, index, state, result = undefined) {
+    if (!BATCH_STATES.includes(state)) return;
+    tab.states[index] = state;
+    if (result !== undefined) tab.results[index] = result;
+    if (tab.id === selectedId) { renderAlbum(); }
+    save();
 }
 
 function renderCapacity() {
@@ -1778,6 +1971,7 @@ function renderGroups() {
     const container = $("#extra-groups");
     container.hidden = tab.mode === "sequence";
     $("#add-group").hidden = tab.mode === "sequence";
+    $("#group-paste").hidden = tab.mode === "sequence";
     container.replaceChildren();
     tab.extraGroups.forEach((group, index) => {
         const section = document.createElement("section");
@@ -1848,6 +2042,7 @@ function renderGroups() {
         container.append(section);
     });
     $("#add-group").disabled = tab.busy;
+    $("#group-paste").disabled = tab.busy;
     renderCapacity();
     renderStatus();
     scheduleForecast();
@@ -2224,14 +2419,17 @@ function maskSnapshot(tab) {
    kills the tab in the background. */
 const MASK_DB = "echapic-art";
 const MASK_STORE = "mask-drafts";
+const ALBUM_STORE = "album-files";
 let maskDBPromise = null;
 function maskDB() {
     if (!maskDBPromise) {
         maskDBPromise = new Promise((resolve, reject) => {
             if (typeof indexedDB === "undefined") { reject(new Error("indexedDB unavailable")); return; }
-            const request = indexedDB.open(MASK_DB, 1);
+            const request = indexedDB.open(MASK_DB, 2);
             request.onupgradeneeded = () => {
-                if (!request.result.objectStoreNames.contains(MASK_STORE)) request.result.createObjectStore(MASK_STORE);
+                const db = request.result;
+                if (!db.objectStoreNames.contains(MASK_STORE)) db.createObjectStore(MASK_STORE);
+                if (!db.objectStoreNames.contains(ALBUM_STORE)) db.createObjectStore(ALBUM_STORE);
             };
             request.onsuccess = () => resolve(request.result);
             request.onerror = () => reject(request.error);
@@ -2318,6 +2516,112 @@ async function restoreMaskDraft(tab) {
         tab.maskRedo = [];
         return true;
     } catch { return false; }
+}
+
+/* ---------- v1.0.6 Album Engine: file store and lazy thumbnails ----------
+   The album keeps the original File objects in IndexedDB so a reload does not
+   drop a staged batch. Bitmaps never enter sessionStorage: save() strips them
+   and only the refs plus small thumbnails are rendered from RAM. */
+
+function albumKey(tab, index) {
+    return `${tab.id}:${index}`;
+}
+
+async function albumPut(tab, index, file) {
+    const db = await maskDB();
+    const tx = db.transaction(ALBUM_STORE, "readwrite");
+    tx.objectStore(ALBUM_STORE).put({ file, name: file.name, type: file.type,
+        size: file.size, savedAt: Date.now() }, albumKey(tab, index));
+    return new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+async function albumClearTab(tab) {
+    try {
+        const db = await maskDB();
+        const tx = db.transaction(ALBUM_STORE, "readwrite");
+        const store = tx.objectStore(ALBUM_STORE);
+        const request = store.openCursor();
+        const prefix = `${tab.id}:`;
+        request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor) return;
+            if (String(cursor.key).startsWith(prefix)) cursor.delete();
+            cursor.continue();
+        };
+    } catch { }
+}
+
+async function albumGet(tab, index) {
+    try {
+        const db = await maskDB();
+        const record = await new Promise((resolve, reject) => {
+            const tx = db.transaction(ALBUM_STORE, "readonly");
+            const request = tx.objectStore(ALBUM_STORE).get(albumKey(tab, index));
+            request.onsuccess = () => resolve(request.result || null);
+            request.onerror = () => reject(request.error);
+        });
+        return record?.file || null;
+    } catch { return null; }
+}
+
+const thumbQueue = [];
+let thumbActive = 0;
+const thumbCache = new Map();
+function albumThumb(file, key) {
+    const cacheKey = key || `${file.name}:${file.size}:${file.lastModified}`;
+    if (thumbCache.has(cacheKey)) return Promise.resolve(thumbCache.get(cacheKey));
+    return new Promise((resolve, reject) => {
+        thumbQueue.push({ file, cacheKey, resolve, reject });
+        pumpThumbs();
+    });
+}
+function pumpThumbs() {
+    while (thumbActive < 3 && thumbQueue.length) {
+        const job = thumbQueue.shift();
+        thumbActive++;
+        (async () => {
+            let url = "";
+            try {
+                const bitmap = await createImageBitmap(job.file);
+                const scale = Math.min(1, ALBUM_THUMB / Math.max(bitmap.width, bitmap.height));
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+                canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+                canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                bitmap.close();
+                const blob = await canvasBlob(canvas, "image/webp", 0.82);
+                url = URL.createObjectURL(blob);
+                thumbCache.set(job.cacheKey, url);
+            } catch {
+                url = "";
+            }
+            thumbActive--;
+            if (url) job.resolve(url); else job.reject(new Error("thumbnail failed"));
+            pumpThumbs();
+        })();
+    }
+}
+
+async function albumRestoreFiles(tab) {
+    if (!tab.images?.length) return;
+    const missing = tab.images.filter(image => image.stored && !image.file);
+    if (!missing.length) return;
+    await Promise.all(missing.map(async image => {
+        const file = await albumGet(tab, image.index);
+        if (!file) return;
+        image.file = file;
+        image.name = image.name || file.name;
+        // A blob: URL does not survive a reload, so rebuild it from the stored File.
+        image.url = URL.createObjectURL(file);
+        albumThumb(file).then(url => {
+            image.thumb = url;
+            if (tab.id === selectedId) renderAlbum();
+        }).catch(() => {});
+    }));
+    if (tab.id === selectedId) renderAlbum();
 }
 
 function undoMask() {
@@ -3169,11 +3473,21 @@ async function runForecast() {
 /* ---------- Status / results ---------- */
 function renderStatus() {
     const tab = selected();
-    const hideProgress = Boolean(tab.progressHidden);
     $("#status").textContent = localizeStatus(tab.status);
     $("#result-state").textContent = localizeStatus(tab.state);
     $("#run").disabled = tab.busy;
-    $("#stop-run").hidden = !tab.busy || hideProgress;
+    const sequential = tab.mode === "sequence";
+    const hideProgress = Boolean(tab.progressHidden);
+    // The Album Engine's two cancel buttons only exist in separate-edit mode;
+    // Combine keeps the single Stop button so the old flow and tests stay intact.
+    $("#stop-run").hidden = !tab.busy || hideProgress || sequential;
+    const skipButton = $("#skip-run");
+    if (skipButton) skipButton.hidden = !(tab.busy && sequential);
+    const hardButton = $("#hard-stop");
+    if (hardButton) {
+        hardButton.hidden = !(tab.busy && sequential);
+        if (hardButton.hidden) hardButton.textContent = text("⏹ DỪNG TẤT CẢ", "⏹ HARD STOP");
+    }
     const progressToggle = $("#progress-toggle");
     progressToggle.hidden = !(tab.busy || tab.progressHidden);
     progressToggle.textContent = tab.progressHidden
@@ -3262,6 +3576,12 @@ function renderResult() {
     const downloadAll = $("#download-all");
     downloadAll.hidden = ready < 2;
     downloadAll.textContent = text(`Tải tất cả ${ready} ảnh về (ZIP)`, `Download all ${ready} images (ZIP)`);
+    const downloadAlbum = $("#download-album");
+    if (downloadAlbum) {
+        const inBatch = tab.mode === "sequence" && (tab.states || []).some(state => state === "done");
+        downloadAlbum.hidden = !inBatch;
+        if (inBatch) downloadAlbum.textContent = text("Tải đợt hiện tại (ZIP)", "Download current batch (ZIP)");
+    }
     $(".compare button[data-view=before]").disabled = !tab.before;
     const splitToggle = $("#split-toggle");
     if (splitToggle) {
@@ -4020,14 +4340,39 @@ async function uploadImages(images) {
     if (failure) throw failure;
 }
 
-async function upload(file) {
+async function upload(file, prefix = "editor", signal = null) {
     const extension = (file.name.split(".").pop() || "png").replace(/[^a-z0-9]/gi, "").toLowerCase() || "png";
-    const unique = new File([file], `editor-${crypto.randomUUID()}.${extension}`, { type: file.type });
+    const unique = new File([file], `${prefix}-${crypto.randomUUID()}.${extension}`, { type: file.type });
     const form = new FormData();
     form.append("image", unique);
     form.append("type", "input");
-    const data = await responseJSON(await fetch("/upload/image", { method: "POST", body: form }));
+    await pacerWait("upload");
+    const data = await responseJSON(await fetch("/upload/image", { method: "POST", body: form, signal }));
     return data.subfolder ? `${data.subfolder}/${data.name}` : data.name;
+}
+
+/* ---------- Two-lane pacer (v1.0.6) ----------
+   `security.py` limits uploads to 30/min and heavy GPU routes to 12/min per
+   client. On loopback the limits never apply, so pacing stays at 0 ms. When the
+   editor is open from another device (authState.local === false) or the user
+   forces it on, each lane waits its own interval before the request. */
+const paceState = { upload: 0, heavy: 0 };
+function pacingEnabled() {
+    if (settings.batchPace === "on") return true;
+    if (settings.batchPace === "off") return false;
+    return authState.local === false;
+}
+function paceInterval(lane) {
+    const config = serverConfig.batch || {};
+    return lane === "upload" ? Number(config.upload_ms) || 2400 : Number(config.heavy_ms) || 5600;
+}
+async function pacerWait(lane) {
+    if (!pacingEnabled()) return;
+    const interval = paceInterval(lane);
+    const now = Date.now();
+    const wait = Math.max(0, (paceState[lane] || 0) - now);
+    paceState[lane] = Math.max(now, paceState[lane] || 0) + interval;
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
 }
 
 async function contactSheet(items) {
@@ -4137,7 +4482,7 @@ async function buildGraph(tab, images, groups, seed, prepared = null) {
     return graph;
 }
 
-async function sendGraph(graph, profile, extra = {}) {
+async function sendGraph(graph, profile, extra = {}, signal = null) {
     const promptId = crypto.randomUUID();
     const body = {
         prompt: graph,
@@ -4145,8 +4490,9 @@ async function sendGraph(graph, profile, extra = {}) {
         client_id: clientId,
         extra_data: { lcim_profile: profile || "balanced", ...extra },
     };
+    await pacerWait("heavy");
     const result = await responseJSON(await fetch("/prompt", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" }, signal,
         body: JSON.stringify(body),
     }));
     return result;
@@ -4190,7 +4536,12 @@ async function submit(tab) {
     setTabStatus(tab, "Đang tải ảnh lên laptop...", "Đang tải ảnh");
     if (tab.id === selectedId) render();
     try {
-        await uploadImages([...tab.images, ...tab.extraGroups.flatMap(group => group.images)]);
+        // Combine sends every image in one graph, so it uploads them all up
+        // front. The sequence album uploads per job inside the dispatcher.
+        if (tab.mode !== "sequence" || auto || (roles && tab.images.length && (settings.approve || tab.vlmStrength))) {
+            const needed = tab.mode === "sequence" ? tab.images.slice(0, 1) : [...tab.images, ...tab.extraGroups.flatMap(group => group.images)];
+            await uploadImages(needed);
+        }
         await workflow();
         if (auto && tab.images.length) {
             setTabStatus(tab, "VLM đang chọn thông số phù hợp...", "VLM đang chọn thông số");
@@ -4271,12 +4622,16 @@ async function runTab(tab, analysis = null) {
     tab.startedAt = Date.now();
     if (tab.mode !== "sequence") return runCombine(tab, analysis);
     tab.results = Array(tab.images.length).fill(null);
+    tab.states = Array(tab.images.length).fill("waiting");
+    tab.temps = Array(tab.images.length).fill(null);
     tab.resultIndex = null;
     tab.result = null;
     tab.sequenceJobs = [];
-    tab.nextRound = 0;
+    tab.windowStart = 0;
     tab.totalRounds = tab.images.length;
     tab.traceTargets = [];
+    tab.batchEditorNames = [];
+    tab.globalHardStop = false;
     tab.vlmStatus = tab.vlmExpected ? "running" : (vlmRolesOn(tab) ? "unavailable" : "off");
     tab.vlmTargetId = null;
     stopTraceWatch(tab.id);
@@ -4285,11 +4640,15 @@ async function runTab(tab, analysis = null) {
     tab.batchAvoid = tab.avoid;
     tab.batchResolution = tab.resolution;
     tab.jobPrompt = analysis?.approvedPrompt || analysis?.final_prompt || tab.prompt;
-    setTabStatus(tab, "Đang tải ảnh lên laptop...", "Đang tải ảnh");
+    setTabStatus(tab, "Đang chuẩn bị lô ảnh...", "Đang chuẩn bị");
     if (tab.id === selectedId) render();
-    if (!analysis) await Promise.all([uploadImages(tab.images), workflow()]);
+    await workflow();
     await releaseVram();
-    await scheduleSequence(tab, analysis);
+    if (tab.images.length > 5 && settings.approve) {
+        toast(text("Approval Gate đang bật cho lô lớn. Chuyển sang chế độ Trực tiếp (D) hoặc tắt duyệt từng ảnh để lô không bị kẹt.",
+            "Approval Gate is on for a big album. Switch to Direct (D) or turn off per-image approval so the batch does not stall."));
+    }
+    await dispatch(tab, analysis);
 }
 
 async function runCombine(tab, analysis) {
@@ -4319,43 +4678,85 @@ async function runCombine(tab, analysis) {
     await track(tab);
 }
 
-async function scheduleSequence(tab, analysis = null) {
+/* ---------- Batch dispatcher (v1.0.6) ----------
+   Sliding: keep `batchWindow` images in flight; each settle launches the next.
+   Wave: launch a block of `batchWindow`, drain it, then launch the next block.
+   Uploads happen per job, not all up front, so a 400-image album never holds a
+   hundred temp files on the server at once. */
+async function dispatch(tab, analysis = null) {
     if (tab.scheduling) return;
     tab.scheduling = true;
     try {
-        while (tab.busy && tab.sequenceJobs.length < MAX_SEQUENCE_JOBS && tab.nextRound < tab.totalRounds) {
-            const index = tab.nextRound++;
-            const task = { index, id: null };
-            tab.sequenceJobs.push(task);
-            save();
-            try {
-                const single = { ...newTabFields(tab), id: `${tab.id}-${index}`, images: [tab.images[index]],
-                    maskCanvas: null, maskHistory: [], maskRedo: [], maskCount: 0, outpaint: false,
-                    prompt: tab.batchPrompt, avoid: tab.batchAvoid, resolution: tab.batchResolution };
-                const prepared = await prepareImage(single);
-                const graph = await buildGraph(single, [tab.images[index]], [], tab.batchSeed, prepared);
-                const submission = await sendGraph(graph, tab.speed, buildExtra({ ...newTabFields(tab), prompt: tab.batchPrompt, avoid: tab.batchAvoid,
-                    resolution: tab.batchResolution, maskCanvas: null, outpaint: false }, analysis));
-                task.id = submission.prompt_id;
-                const seedTrace = analysis?.trace;
-                if (seedTrace) vlmCache.set(task.id, { ...seedTrace, prompt_id: task.id });
-                tab.traceTargets = tab.traceTargets.filter(item => item.index !== index);
-                tab.traceTargets.push({ index, id: task.id });
-                tab.traceTargets.sort((a, b) => a.index - b.index);
-                registerPending(tab, task.id, index);
-                save();
-                watchTraces(tab, 500);
-                trackSequence(tab, task);
-            } catch (error) {
-                tab.sequenceJobs = tab.sequenceJobs.filter(item => item !== task);
-                tab.results[index] = { error: error.message };
-                save();
+        if (tab.batchStrategy === "wave") {
+            // Wave drains a block before the next: with a block still in flight
+            // there is nothing to launch yet.
+            if (tab.sequenceJobs.length) return;
+            // If an entire block failed synchronously there is no in-flight job
+            // to re-trigger the dispatcher, so keep launching until one sticks.
+            while (tab.busy && !tab.globalHardStop && tab.windowStart < tab.totalRounds) {
+                const end = Math.min(tab.totalRounds, tab.windowStart + tab.batchWindow);
+                for (let index = tab.windowStart; index < end && tab.busy && !tab.globalHardStop; index++) {
+                    tab.windowStart = index + 1;
+                    await launchBatchJob(tab, index, analysis);
+                }
+                if (tab.sequenceJobs.length) break;
             }
-            updateSequenceStatus(tab);
+        } else {
+            while (tab.busy && !tab.globalHardStop && tab.sequenceJobs.length < tab.batchWindow && tab.windowStart < tab.totalRounds) {
+                const index = tab.windowStart++;
+                await launchBatchJob(tab, index, analysis);
+            }
         }
     } finally {
         tab.scheduling = false;
         updateSequenceStatus(tab);
+    }
+}
+
+async function launchBatchJob(tab, index, analysis) {
+    if (tab.states[index] && tab.states[index] !== "waiting") return;
+    if (tab.globalHardStop) return;
+    const image = tab.images[index];
+    if (!image) return;
+    const task = { index, id: null, tempNames: [], abort: new AbortController() };
+    tab.states[index] = "queued";
+    tab.sequenceJobs.push(task);
+    renderAlbum();
+    save();
+    try {
+        if (!image.file && image.stored) image.file = await albumGet(tab, index);
+        if (!image.file) throw new Error(text("Không đọc lại được tệp ảnh đã lưu.", "Could not read the stored image file."));
+        if (!image.uploaded) image.uploaded = await upload(image.file, "editor", task.abort.signal);
+        const single = { ...newTabFields(tab), id: `${tab.id}-${index}`, images: [image],
+            maskCanvas: null, maskHistory: [], maskRedo: [], maskCount: 0, outpaint: false,
+            prompt: tab.batchPrompt, avoid: tab.batchAvoid, resolution: tab.batchResolution };
+        const prepared = await prepareImage(single);
+        task.tempNames = prepared.prepared ? [prepared.imageName, prepared.maskName].filter(Boolean) : [];
+        tab.temps[index] = { prepared: prepared.imageName || null, mask: prepared.maskName || null };
+        const graph = await buildGraph(single, [image], [], tab.batchSeed, prepared);
+        const submission = await sendGraph(graph, tab.speed, buildExtra({ ...newTabFields(tab), prompt: tab.batchPrompt, avoid: tab.batchAvoid,
+            resolution: tab.batchResolution, maskCanvas: null, outpaint: false }, analysis), task.abort.signal);
+        task.id = submission.prompt_id;
+        const seedTrace = analysis?.trace;
+        if (seedTrace) vlmCache.set(task.id, { ...seedTrace, prompt_id: task.id });
+        tab.traceTargets = tab.traceTargets.filter(item => item.index !== index);
+        tab.traceTargets.push({ index, id: task.id });
+        tab.traceTargets.sort((a, b) => a.index - b.index);
+        registerPending(tab, task.id, index);
+        if (!tab.batchEditorNames) tab.batchEditorNames = [];
+        tab.batchEditorNames.push(image.uploaded);
+        renderAlbum();
+        save();
+        watchTraces(tab, 500);
+        trackSequence(tab, task);
+    } catch (error) {
+        tab.sequenceJobs = tab.sequenceJobs.filter(item => item !== task);
+        if (tab.states[index] !== "skipped" && tab.states[index] !== "stopped") {
+            tab.states[index] = "error";
+            tab.results[index] = { error: error.message };
+        }
+        save();
+        renderAlbum();
     }
 }
 
@@ -4367,46 +4768,142 @@ function newTabFields(tab) {
 }
 
 function updateSequenceStatus(tab) {
-    const done = tab.results.filter(result => result?.url).length;
-    const failed = tab.results.filter(result => result?.error).length;
-    if (tab.nextRound === tab.totalRounds && !tab.sequenceJobs.length && !tab.scheduling) {
+    const done = tab.states.filter(state => state === "done").length;
+    const skipped = tab.states.filter(state => state === "skipped").length;
+    const failed = tab.states.filter(state => state === "error").length;
+    const settled = tab.windowStart >= tab.totalRounds && !tab.sequenceJobs.length && !tab.scheduling;
+    if (settled) {
         tab.busy = false;
-        tab.stage = "Hoàn tất";
-        tab.percent = 100;
         stopTraceWatch(tab.id);
         refreshTraces(tab);
-        setTabStatus(tab, failed ? `Đã xong ${done}/${tab.totalRounds} lượt; ${failed} lỗi` :
-            `Hoàn tất ${tab.totalRounds} lượt theo thứ tự`, failed ? "Có lỗi" : "Hoàn tất");
+        if (tab.globalHardStop) {
+            tab.stage = "Đã dừng";
+            setTabStatus(tab, `Đã dừng lô · giữ ${done}/${tab.totalRounds} ảnh đã xong`, "Đã dừng");
+        } else {
+            tab.stage = "Hoàn tất";
+            tab.percent = 100;
+            setTabStatus(tab, failed ? `Đã xong ${done + skipped}/${tab.totalRounds} lượt; ${failed} lỗi` :
+                `Hoàn tất ${tab.totalRounds} lượt theo thứ tự`, failed ? "Có lỗi" : "Hoàn tất");
+        }
+        if (tab.batchEditorNames?.length) {
+            deleteInputs(tab.batchEditorNames.map(name => ({ uploaded: name })));
+            tab.batchEditorNames = [];
+        }
         if (tab.id === selectedId) revealResult();
         if (settings.autoReview && tab.result) reviewResult(tab);
     } else {
         setTabStatus(tab, `Đã xong ${done}/${tab.totalRounds} ảnh · ${tab.sequenceJobs.length} đang chờ/xử lý`, "Đang xử lý");
     }
-    if (tab.id === selectedId) render();
+    if (tab.id === selectedId) { renderAlbum(); render(); }
 }
 
 async function trackSequence(tab, task) {
     try {
-        const result = await waitForResult(tab, task.id);
-        tab.results[task.index] = await refineResult(tab,
+        if (tab.states[task.index] === "skipped" || tab.states[task.index] === "stopped") {
+            return;
+        }
+        const result = await waitForResult(tab, task.id, task.abort?.signal);
+        if (tab.states[task.index] === "skipped" || tab.states[task.index] === "stopped") return;
+        const refined = await refineResult(tab,
             decorateResult(tab, result, task.index, tab.jobPrompt),
             inputURL(tab.images[task.index].uploaded));
+        tab.results[task.index] = refined;
+        tab.states[task.index] = "done";
         tab.resultIndex = task.index;
-        tab.result = tab.results[task.index];
+        tab.result = refined;
         tab.before = inputURL(tab.images[task.index].uploaded);
         tab.view = "after";
         notifyIfHidden(tab, task.id, result, task.index + 1);
-        completePending(task.id);
-        if (settings.autoDeleteInputs) deleteInputs([tab.images[task.index]]);
+        // The prepared image and mask are only needed while the job runs. The
+        // original editor-* copy stays until the whole album ends so the VLM
+        // review endpoint can still read the source image by its ref.
+        if (task.tempNames.length) deleteInputs(task.tempNames.map(name => ({ uploaded: name })));
+        task.tempNames = [];
+        tab.temps[task.index] = null;
     } catch (error) {
-        tab.results[task.index] = { error: error.message };
-        completePending(task.id);
+        if (tab.states[task.index] !== "skipped" && tab.states[task.index] !== "stopped") {
+            tab.states[task.index] = "error";
+            tab.results[task.index] = { error: error.message };
+        }
     } finally {
+        completePending(task.id);
+        // On a hard stop, drop this image's prepared/mask files right away: the
+        // album-wide editor-* cleanup also ran, so nothing else will read them.
+        if (task.tempNames.length) {
+            deleteInputs(task.tempNames.map(name => ({ uploaded: name })));
+            task.tempNames = [];
+        }
         tab.sequenceJobs = tab.sequenceJobs.filter(item => item !== task);
         save();
         updateSequenceStatus(tab);
-        scheduleSequence(tab);
+        if (!tab.globalHardStop) dispatch(tab);
     }
+}
+
+/* ---------- Skip one image / hard stop the whole album ---------- */
+async function skipCurrentImage() {
+    const tab = selected();
+    if (!tab?.busy || tab.mode !== "sequence") return;
+    const task = tab.sequenceJobs.find(item => item.index === tab.currentRound - 1) || tab.sequenceJobs[0];
+    const index = task ? task.index : tab.windowStart - 1;
+    if (index < 0) return;
+    albumSetState(tab, index, "skipped", undefined);
+    if (task) {
+        try { task.abort.abort(); } catch { }
+        if (task.id) {
+            try { await postMobile("batch-control", { action: "skip", prompt_id: task.id }); } catch { }
+        }
+        tab.sequenceJobs = tab.sequenceJobs.filter(item => item !== task);
+        completePending(task.id);
+        // A skipped image also drops its prepared/mask temp files and its own
+        // editor-* upload right away; nothing else will read them.
+        if (task.tempNames?.length) deleteInputs(task.tempNames.map(name => ({ uploaded: name })));
+        tab.temps[index] = null;
+    }
+    if (tab.images[index]?.uploaded) deleteInputs([tab.images[index]]);
+    save();
+    renderAlbum();
+    updateSequenceStatus(tab);
+    if (!tab.globalHardStop) dispatch(tab);
+    toast(text(`Đã bỏ qua ảnh ${index + 1}.`, `Skipped image ${index + 1}.`));
+}
+
+let hardStopArmedAt = 0;
+async function hardStopAlbum(button) {
+    const tab = selected();
+    if (!tab) return;
+    const now = Date.now();
+    if (now - hardStopArmedAt > 2000) {
+        hardStopArmedAt = now;
+        if (button) {
+            button.textContent = text("Chạm lần nữa để dừng (2 s)", "Tap again to stop (2 s)");
+            setTimeout(() => {
+                if (Date.now() - hardStopArmedAt >= 2000) {
+                    hardStopArmedAt = 0;
+                    button.dataset.armed = "false";
+                    button.textContent = text("⏹ DỪNG TẤT CẢ", "⏹ HARD STOP");
+                }
+            }, 2100);
+        }
+        return;
+    }
+    hardStopArmedAt = 0;
+    tab.globalHardStop = true;
+    const names = (tab.batchEditorNames || []).concat(tab.images.map(image => image.uploaded).filter(Boolean));
+    for (const task of tab.sequenceJobs) { try { task.abort.abort(); } catch { } }
+    tab.sequenceJobs = [];
+    tab.images.forEach((image, index) => {
+        if (!["done", "skipped", "error"].includes(tab.states[index])) tab.states[index] = "stopped";
+    });
+    tab.windowStart = tab.totalRounds;
+    try { await postMobile("batch-control", { action: "hard_stop", names }); } catch { }
+    tab.batchEditorNames = [];
+    save();
+    tab.busy = false;
+    tab.stage = "Đã dừng";
+    setTabStatus(tab, "Đã DỪNG toàn bộ lô. Ảnh đã xong vẫn được giữ.", "Stopped the whole album. Finished images are kept.");
+    render();
+    toast(text("Đã dừng toàn bộ lô ảnh.", "Stopped the whole album."));
 }
 
 function showSampling(tab, value, max) {
@@ -4439,12 +4936,16 @@ function connectProgress() {
             item.sequenceJobs?.some(job => job.id === data?.prompt_id));
         if (!tab) return;
         const round = tab.sequenceJobs?.find(job => job.id === data?.prompt_id);
-        if (round) tab.currentRound = round.index + 1;
+        if (round) {
+            tab.currentRound = round.index + 1;
+            if (tab.states[round.index] === "queued") { tab.states[round.index] = "drawing"; if (tab.id === selectedId) renderAlbum(); }
+        }
         if (message.type === "progress" && String(data.node) === "11") {
             showSampling(tab, Number(data.value), Number(data.max));
         } else if (message.type === "progress_state" && data.nodes?.["11"]?.state === "running") {
             showSampling(tab, Number(data.nodes["11"].value), Number(data.nodes["11"].max));
         } else if (message.type === "executing") {
+            if (round && tab.states[round.index] !== "drawing") { tab.states[round.index] = "drawing"; if (tab.id === selectedId) renderAlbum(); }
             const stages = { "5": "Mã hóa ảnh và prompt", "11": "Chuẩn bị lấy mẫu", "12": "Đang giải mã ảnh", "13": "Đang lưu ảnh", "21": "Đang mã hóa vùng chọn", "22": "Đang áp mask" };
             if (stages[data.node]) tab.stage = stages[data.node];
             if (data.node === "12" || data.node === "13") tab.remaining = "Đang hoàn tất ảnh...";
@@ -4456,9 +4957,10 @@ function connectProgress() {
     };
 }
 
-async function waitForResult(tab, id) {
+async function waitForResult(tab, id, signal = null) {
     let missing = 0;
     for (;;) {
+        if (signal?.aborted) throw new Error(text("Đã bỏ qua ảnh này.", "This image was skipped."));
         await new Promise(resolve => setTimeout(resolve, 1200));
         let history;
         try { history = await responseJSON(await fetch(`/history/${encodeURIComponent(id)}`, { cache: "no-store" })); }
@@ -4780,37 +5282,59 @@ function zipStore(entries) {
     return new Blob(chunks, { type: "application/zip" });
 }
 
-async function downloadAllResults() {
+async function downloadAllResults(onlyBatch = false) {
     const tab = selected();
-    const results = (tab?.results || []).filter(result => result?.url && !result.error);
-    if (results.length < 2) return;
-    const button = $("#download-all");
+    let results = (tab?.results || []).filter(result => result?.url && !result.error);
+    // The "current batch" button exports only the current page/window, so a
+    // long album can be delivered in pieces instead of one large ZIP.
+    if (onlyBatch && tab) {
+        const start = (tab.albumPage || 0) * ALBUM_PAGE;
+        results = results.filter(result => {
+            const index = tab.results.indexOf(result);
+            return index >= start && index < start + ALBUM_PAGE;
+        });
+    }
+    if (results.length < (onlyBatch ? 1 : 2)) return;
+    const button = onlyBatch ? $("#download-album") : $("#download-all");
     const label = text("Tải tất cả ảnh về", "Download all images");
-    button.disabled = true;
-    button.textContent = text("Đang gói ảnh…", "Packing images…");
+    if (button) { button.disabled = true; button.textContent = text("Đang gói ảnh…", "Packing images…"); }
     try {
-        const entries = [];
-        for (let index = 0; index < results.length; index++) {
-            const response = await fetch(results[index].url);
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const data = new Uint8Array(await response.arrayBuffer());
-            const extension = (results[index].filename?.match(/\.[a-z0-9]+$/i) || [".png"])[0];
-            entries.push({ name: `echapic-${String(index + 1).padStart(2, "0")}${extension}`, data });
+        // Small albums zip in the browser with zero round trips. A big album is
+        // registered on the server and streamed, so the phone never has to fetch
+        // and hold dozens of full images to build the ZIP itself.
+        if (results.length <= 20) {
+            const entries = [];
+            for (let index = 0; index < results.length; index++) {
+                const response = await fetch(results[index].url);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = new Uint8Array(await response.arrayBuffer());
+                const extension = (results[index].filename?.match(/\.[a-z0-9]+$/i) || [".png"])[0];
+                entries.push({ name: `echapic-${String(index + 1).padStart(2, "0")}${extension}`, data });
+            }
+            const url = URL.createObjectURL(zipStore(entries));
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = `echapic-art-${tab.number || 1}-${entries.length}-anh.zip`;
+            document.body.append(anchor);
+            anchor.click();
+            anchor.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            toast(text(`Đã tải ${entries.length} ảnh trong một tệp ZIP.`, `Downloaded ${entries.length} images as one ZIP file.`));
+        } else {
+            const items = results.map(result => result.artifact || { filename: result.filename, subfolder: "", type: "output" });
+            const album = await postMobile("batch-album", { items });
+            const anchor = document.createElement("a");
+            anchor.href = withToken(`/mobile/batch-zip?album=${encodeURIComponent(album.token)}`);
+            anchor.download = `echapic-art-${tab.number || 1}-${album.count}-anh.zip`;
+            document.body.append(anchor);
+            anchor.click();
+            anchor.remove();
+            toast(text(`Máy chủ đang gói ${album.count} ảnh thành ZIP.`, `The server is packing ${album.count} images into a ZIP.`));
         }
-        const url = URL.createObjectURL(zipStore(entries));
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = `echapic-art-${tab.number || 1}-${entries.length}-anh.zip`;
-        document.body.append(anchor);
-        anchor.click();
-        anchor.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
-        toast(text(`Đã tải ${entries.length} ảnh trong một tệp ZIP.`, `Downloaded ${entries.length} images as one ZIP file.`));
     } catch (error) {
         toast(text(`Không gói được ảnh: ${error.message}`, `Could not pack the images: ${error.message}`));
     } finally {
-        button.disabled = false;
-        button.textContent = label;
+        if (button) { button.disabled = false; button.textContent = label; }
     }
 }
 
@@ -4868,7 +5392,6 @@ function render() {
     $("#resolution-number").disabled = tab.busy;
     renderResolutionHint();
     $("#source-message").textContent = "";
-    $("#paste-area").hidden = true;
     document.body.classList.toggle("has-result", Boolean(tab.result));
     renderImages();
     document.querySelectorAll(".mode-option").forEach(button => {
@@ -4878,7 +5401,7 @@ function render() {
         button.disabled = tab.busy;
     });
     $("#mode-hint").textContent = tab.mode === "sequence"
-        ? text("Mỗi ảnh là một lượt riêng; tối đa 5 lượt xếp hàng cùng lúc, ảnh tiếp theo chờ tới khi có chỗ.", "Each image is a separate edit; up to 5 queued at once, later images wait for a free slot.")
+        ? text("Mỗi ảnh là một lượt riêng trong album; dispatcher giữ đầy cửa sổ và dọn file tạm sau mỗi ảnh." , "Each image is a separate edit in the album; the dispatcher keeps the window full and cleans temp files per image.")
         : text("Nhiều ảnh được ghép trong một lượt chỉnh sửa.", "All images are combined in one edit.");
     $("#speed-mode").value = tab.speed || "balanced";
     $("#speed-mode").disabled = tab.busy;
@@ -4889,6 +5412,7 @@ function render() {
     renderSpeedHint();
     $("#advanced-summary").textContent = summaryValue(tab);
     $("#add-group").disabled = tab.busy;
+    $("#group-paste").disabled = tab.busy;
     renderGroups();
     renderUpgrade(tab);
     renderResult();
@@ -4927,24 +5451,59 @@ function addImages(files, group = null) {
         $("#source-message").textContent = text("Chỉ chọn tệp ảnh.", "Select image files only.");
         return;
     }
-    (group ? group.images : tab.images).push(...images.map(file => ({
-        file, url: URL.createObjectURL(file), name: file.name, uploaded: null,
-    })));
+    if (group) {
+        group.images.push(...images.map(file => ({
+            file, url: URL.createObjectURL(file), name: file.name, uploaded: null,
+        })));
+        $("#source-message").textContent = "";
+        save();
+        renderGroups();
+        return;
+    }
     $("#source-message").textContent = "";
-    $("#paste-area").hidden = true;
-    if (!group) {
-        tab.maskCanvas = null;
-        tab.maskHistory = [];
-        tab.maskCount = 0;
-        tab.outpaint = false;
-        tab.overlay = null;
-        tab.edgeMap = null;
-        tab.maskRevision = (tab.maskRevision || 0) + 1;
-        clearMaskDraftsForTab(tab);
+    const pasteArea = $("#paste-area");
+    if (pasteArea) pasteArea.hidden = true;
+    tab.maskCanvas = null;
+    tab.maskHistory = [];
+    tab.maskCount = 0;
+    tab.outpaint = false;
+    tab.overlay = null;
+    tab.edgeMap = null;
+    tab.maskRevision = (tab.maskRevision || 0) + 1;
+    clearMaskDraftsForTab(tab);
+    albumAddFiles(tab, images);
+}
+
+/* Album staging: every source file gets a stable index, its File copy goes to
+   IndexedDB and a lazy 128 px thumbnail fills the grid without blocking. */
+function albumAddFiles(tab, files) {
+    const start = tab.images.length;
+    files.forEach((file, offset) => {
+        const index = start + offset;
+        const image = { file, url: URL.createObjectURL(file), name: file.name,
+            uploaded: null, index, stored: true, width: 0, height: 0 };
+        tab.images.push(image);
+        tab.states[index] = "waiting";
+        tab.temps[index] = { prepared: null, mask: null };
+        albumPut(tab, index, file).catch(() => {});
+        albumThumb(file).then(url => {
+            image.thumb = url;
+            if (tab.id === selectedId && tab.albumPage === Math.floor(index / ALBUM_PAGE)) renderAlbum();
+        }).catch(() => {});
+        const probe = new Image();
+        probe.onload = () => { image.width = probe.naturalWidth; image.height = probe.naturalHeight; };
+        probe.src = image.url;
+    });
+    const count = tab.images.length;
+    if (count > ALBUM_RELOAD_LIMIT) {
+        tab.reloadWarn = count;
+        $("#source-message").textContent = text(
+            `${count} ảnh vượt giới hạn lưu reload (${ALBUM_RELOAD_LIMIT}). Album vẫn chạy nhưng không khôi phục được sau khi đóng tab.`,
+            `${count} images exceed the reload limit (${ALBUM_RELOAD_LIMIT}). The album still runs but cannot be restored after the tab closes.`);
     }
     save();
-    if (group) renderGroups();
-    else renderImages();
+    renderImages();
+    renderAlbum();
 }
 
 /* ---------- v1.0.3: client-side fidelity, masks, tools and privacy ---------- */
@@ -5488,29 +6047,533 @@ $("#resolution-number").addEventListener("change", event => {
     storeEditor();
     renderResolutionHint();
 });
-$("#source-paste").addEventListener("click", async () => {
-    try {
-        if (!navigator.clipboard?.read) throw new Error("Trình duyệt chưa cho đọc clipboard.");
-        const items = await navigator.clipboard.read();
-        const files = [];
-        for (const item of items) {
-            const type = item.types.find(value => value.startsWith("image/"));
-            if (type) files.push(new File([await item.getType(type)], `clipboard-${files.length + 1}.png`, { type }));
-        }
-        if (!files.length) throw new Error("Clipboard không có ảnh.");
-        addImages(files);
-    } catch (error) {
-        $("#source-message").textContent = text(`${error.message} Chạm giữ vùng bên dưới để Dán, hoặc chọn ảnh từ máy.`, `${localizeStatus(error.message)} Touch and hold the area below to paste, or select an image file.`);
-        $("#paste-area").hidden = false;
-        $("#paste-area").focus();
+/* ---------- v1.0.5: multi-paste clipboard tray ---------- */
+const multiPasteTray = [];
+let multiPasteQueue = Promise.resolve();
+
+function multiPasteDialog() { return $("#multi-paste-dialog"); }
+
+function multiPasteCountLabel(count) {
+    if (language === "zh") return `${count} 张`;
+    if (language === "en") return `${count} image${count === 1 ? "" : "s"}`;
+    return `${count} ảnh`;
+}
+
+function multiPasteButtonLabel(vi, en, count) {
+    return `${text(vi, en)} (${multiPasteCountLabel(count)})`;
+}
+
+function multiPasteSampleHash(bytes) {
+    let hash = 2166136261;
+    for (let index = 0; index < bytes.length; index++) {
+        hash ^= bytes[index];
+        hash = Math.imul(hash, 16777619);
     }
+    return (hash >>> 0).toString(16);
+}
+
+async function multiPasteFingerprint(file) {
+    const head = new Uint8Array(await file.slice(0, Math.min(file.size, 16384)).arrayBuffer());
+    const tail = new Uint8Array(await file.slice(Math.max(0, file.size - 16384)).arrayBuffer());
+    return `${file.size}:${multiPasteSampleHash(head)}:${multiPasteSampleHash(tail)}`;
+}
+
+function multiPasteRelease(item) {
+    if (item?.url) URL.revokeObjectURL(item.url);
+    if (item) item.url = null;
+}
+
+function multiPasteTake(item) {
+    const entry = { file: item.file, url: item.url, name: item.name, uploaded: null };
+    item.url = null;
+    return entry;
+}
+
+function multiPasteMeasure(item) {
+    const image = new Image();
+    image.onload = () => {
+        item.width = image.naturalWidth;
+        item.height = image.naturalHeight;
+        renderMultiPaste();
+    };
+    image.src = item.url;
+}
+
+function renderMultiPaste() {
+    const dialog = multiPasteDialog();
+    if (!dialog) return;
+    const grid = $("#multi-paste-grid");
+    const count = multiPasteTray.length;
+    grid.replaceChildren();
+    multiPasteTray.forEach((item, index) => {
+        const cell = document.createElement("div");
+        cell.className = "multi-paste-item";
+        const preview = document.createElement("img");
+        preview.src = item.url;
+        preview.alt = text(`Ảnh dán ${index + 1}`, `Pasted image ${index + 1}`);
+        const badge = document.createElement("span");
+        badge.className = "multi-paste-index";
+        badge.textContent = String(index + 1);
+        const meta = document.createElement("div");
+        meta.className = "multi-paste-meta";
+        const size = document.createElement("strong");
+        size.textContent = item.width && item.height ? `${item.width} × ${item.height}` : text("Đang đọc…", "Reading…");
+        const bytes = document.createElement("span");
+        bytes.textContent = item.file.size > 1048576
+            ? `${(item.file.size / 1048576).toFixed(1)} MB`
+            : `${Math.max(1, Math.round(item.file.size / 1024))} KB`;
+        meta.append(size, bytes);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "multi-paste-remove";
+        remove.textContent = "×";
+        remove.title = text("Bỏ ảnh này", "Remove this image");
+        remove.setAttribute("aria-label", text(`Bỏ ảnh dán ${index + 1}`, `Remove pasted image ${index + 1}`));
+        remove.addEventListener("click", () => {
+            multiPasteRelease(multiPasteTray.splice(index, 1)[0]);
+            renderMultiPaste();
+        });
+        cell.append(preview, badge, meta, remove);
+        grid.append(cell);
+    });
+    $("#multi-paste-empty").hidden = count > 0;
+    $("#multi-paste-clear").hidden = count === 0;
+    $("#multi-paste-source").disabled = count === 0;
+    $("#multi-paste-group").disabled = count === 0;
+    $("#multi-paste-source").textContent = multiPasteButtonLabel("Dán làm ảnh gốc", "Paste as source", count);
+    $("#multi-paste-group").textContent = multiPasteButtonLabel("Thêm vào ảnh nhóm", "Add to reference group", count);
+}
+
+async function addMultiPasteFiles(files) {
+    let added = 0;
+    let duplicate = 0;
+    for (const file of files) {
+        if (!file || !file.type.startsWith("image/")) continue;
+        const fingerprint = await multiPasteFingerprint(file);
+        const last = multiPasteTray[multiPasteTray.length - 1];
+        if (last && last.fingerprint === fingerprint) { duplicate++; continue; }
+        const item = {
+            id: crypto.randomUUID(), file, url: URL.createObjectURL(file),
+            name: file.name || `clipboard-${multiPasteTray.length + 1}.png`,
+            fingerprint, width: 0, height: 0,
+        };
+        multiPasteTray.push(item);
+        multiPasteMeasure(item);
+        added++;
+    }
+    if (added) {
+        $("#multi-paste-status").textContent = text(
+            `Đã thêm ${added} ảnh. Chạm ảnh khác trong khay Clipboard để dán tiếp.`,
+            `Added ${added} image${added === 1 ? "" : "s"}. Tap another item in the keyboard clipboard to paste again.`);
+    } else if (duplicate) {
+        $("#multi-paste-status").textContent = text("Ảnh này đã có trong khay.", "That image is already in the tray.");
+    }
+    renderMultiPaste();
+    return added;
+}
+
+function queueMultiPasteFiles(files) {
+    const list = Array.from(files || []);
+    if (!list.length) return Promise.resolve(0);
+    multiPasteQueue = multiPasteQueue.then(() => addMultiPasteFiles(list)).catch(() => 0);
+    return multiPasteQueue;
+}
+
+function openMultiPaste() {
+    const dialog = multiPasteDialog();
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    $("#source-paste")?.setAttribute("aria-expanded", "true");
+    $("#group-paste")?.setAttribute("aria-expanded", "true");
+    const enabledBox = $("#multi-paste-enabled");
+    if (enabledBox) enabledBox.checked = settings.multiPaste !== false;
+    renderMultiPaste();
+    const zone = $("#multi-paste-zone");
+    if (zone) {
+        zone.textContent = "";
+        zone.dataset.placeholder = text(
+            "Mở khay Clipboard trên bàn phím và chạm lần lượt từng ảnh cần dán",
+            "Open the keyboard clipboard and tap each image you want to paste");
+        zone.focus({ preventScroll: true });
+    }
+}
+
+function closeMultiPaste(clear = false) {
+    const dialog = multiPasteDialog();
+    if (clear) {
+        multiPasteTray.splice(0).forEach(multiPasteRelease);
+        renderMultiPaste();
+    }
+    if (dialog?.open) dialog.close();
+    $("#source-paste")?.setAttribute("aria-expanded", "false");
+    $("#group-paste")?.setAttribute("aria-expanded", "false");
+}
+
+async function multiPasteFromClipboard() {
+    const status = $("#multi-paste-status");
+    try {
+        if (!navigator.clipboard?.read) throw new Error(text("Trình duyệt chưa cho đọc clipboard.", "This browser does not allow clipboard access."));
+        const files = await readClipboardImageFiles();
+        if (!files.length) throw new Error(text("Clipboard không có ảnh.", "Clipboard contains no image."));
+        const added = await queueMultiPasteFiles(files);
+        if (!added) status.textContent = text("Ảnh mới nhất đã có trong khay.", "The latest image is already in the tray.");
+        $("#multi-paste-zone")?.focus({ preventScroll: true });
+    } catch (error) {
+        status.textContent = text(
+            `${error.message} Hãy chạm giữ vùng trên và chọn Dán, hoặc cấp quyền Clipboard cho trình duyệt.`,
+            `${error.message} Touch and hold the area above and choose Paste, or allow clipboard access in the browser.`);
+    }
+}
+
+function multiPasteCommitSource() {
+    if (!multiPasteTray.length) return;
+    const tab = selected();
+    if (tab.busy) {
+        $("#multi-paste-status").textContent = text("Tab đang chạy, đợi xong rồi dán.", "This tab is busy; paste again when it finishes.");
+        return;
+    }
+    storeEditor();
+    const items = multiPasteTray.slice();
+    // In separate-edit (sequence) mode every pasted image becomes one album
+    // image in this tab, instead of spawning a tab per image.
+    if (tab.mode === "sequence") {
+        const blank = tab.images.length === 0;
+        if (blank) {
+            tab.maskCanvas = null;
+            tab.maskHistory = [];
+            tab.maskCount = 0;
+            tab.outpaint = false;
+            tab.overlay = null;
+            tab.edgeMap = null;
+            tab.maskRevision = (tab.maskRevision || 0) + 1;
+            clearMaskDraftsForTab(tab);
+        }
+        albumAddFiles(tab, items.map(item => item.file));
+        items.forEach(multiPasteRelease);
+        closeMultiPaste(true);
+        save();
+        render();
+        toast(text(`Đã dán ${items.length} ảnh vào album của tab này.`, `Pasted ${items.length} image${items.length === 1 ? "" : "s"} into this tab's album.`));
+        return;
+    }
+    const hadImages = tab.images.length > 0;
+    const targets = [];
+    let index = 0;
+    if (!hadImages) {
+        tab.images.push(multiPasteTake(items[0]));
+        tab.maskCanvas = null;
+        tab.maskHistory = [];
+        tab.maskCount = 0;
+        tab.outpaint = false;
+        tab.overlay = null;
+        tab.edgeMap = null;
+        tab.maskRevision = (tab.maskRevision || 0) + 1;
+        clearMaskDraftsForTab(tab);
+        index = 1;
+    }
+    for (; index < items.length; index++) {
+        const next = newTab();
+        next.images.push(multiPasteTake(items[index]));
+        tabs.push(next);
+        targets.push(next);
+    }
+    selectedId = targets[0]?.id || tab.id;
+    closeMultiPaste(true);
+    save();
+    render();
+    toast(text(`Đã dán ${items.length} ảnh làm ảnh gốc.`, `Pasted ${items.length} image${items.length === 1 ? "" : "s"} as source.`));
+}
+
+function multiPasteCommitGroup() {
+    if (!multiPasteTray.length) return;
+    const tab = selected();
+    if (tab.busy) {
+        $("#multi-paste-status").textContent = text("Tab đang chạy, đợi xong rồi dán.", "This tab is busy; paste again when it finishes.");
+        return;
+    }
+    storeEditor();
+    const items = multiPasteTray.slice();
+    tab.mode = "combine";
+    let group = tab.extraGroups[tab.extraGroups.length - 1];
+    if (!group) {
+        group = { id: crypto.randomUUID(), images: [], prompt: "", avoid: "", expanded: false };
+        tab.extraGroups.push(group);
+    }
+    group.images.push(...items.map(multiPasteTake));
+    closeMultiPaste(true);
+    save();
+    render();
+    toast(text(`Đã thêm ${items.length} ảnh vào nhóm ảnh tham chiếu.`, `Added ${items.length} image${items.length === 1 ? "" : "s"} to the reference group.`));
+}
+
+function clipboardImageFiles(event) {
+    return dataTransferImageFiles(event.clipboardData);
+}
+
+function dataTransferImageFiles(transfer) {
+    if (!transfer) return [];
+    const files = Array.from(transfer.files || []);
+    const items = Array.from(transfer.items || [])
+        .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+        .map(item => item.getAsFile());
+    const seen = new Set();
+    return [...files, ...items].filter(file => {
+        if (!file || !file.type.startsWith("image/")) return false;
+        const key = `${file.name}|${file.size}|${file.type}|${file.lastModified}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+}
+
+async function readClipboardImageFiles() {
+    if (!navigator.clipboard?.read) {
+        throw new Error(text("Trình duyệt chưa cho đọc clipboard.", "This browser does not allow clipboard access."));
+    }
+    const entries = await navigator.clipboard.read();
+    const files = [];
+    for (const entry of entries) {
+        for (const type of entry.types.filter(value => value.startsWith("image/"))) {
+            const blob = await entry.getType(type);
+            const extension = type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+            files.push(new File([blob], `clipboard-${Date.now()}-${files.length + 1}.${extension}`, { type }));
+        }
+    }
+    return files;
+}
+
+function renderPasteLabels() {
+    const multiPasteOn = settings.multiPaste !== false;
+    const source = $("#source-paste");
+    const group = $("#group-paste");
+    const labels = [
+        [source, multiPasteOn ? "Dán từ clipboard" : "Dán ảnh mới nhất",
+            multiPasteOn ? "Paste from clipboard" : "Paste latest image"],
+        [group, multiPasteOn ? "Dán từ clipboard" : "Dán ảnh nhóm",
+            multiPasteOn ? "Paste from clipboard" : "Paste group image"],
+    ];
+    for (const [button, vi, en] of labels) {
+        if (!button) continue;
+        const span = button.querySelector("span[data-en]");
+        if (span) {
+            span.dataset.en = en;
+            span.dataset.vi = vi;
+            span.textContent = text(vi, en);
+        }
+        button.dataset.labelEn = en;
+        button.dataset.labelVi = vi;
+        button.title = text(vi, en);
+        button.setAttribute("aria-label", button.title);
+        button.setAttribute("aria-haspopup", multiPasteOn ? "dialog" : "false");
+    }
+}
+
+function setMultiPasteSetting(enabled) {
+    settings.multiPaste = Boolean(enabled);
+    saveSettings();
+    const settingBox = $("#set-multi-paste");
+    if (settingBox) settingBox.checked = settings.multiPaste;
+    const dialogBox = $("#multi-paste-enabled");
+    if (dialogBox) dialogBox.checked = settings.multiPaste;
+    renderPasteLabels();
+    if (!settings.multiPaste && multiPasteDialog()?.open) closeMultiPaste(false);
+}
+
+function showPasteArea(message) {
+    const area = $("#paste-area");
+    if (area) {
+        area.hidden = false;
+        area.focus({ preventScroll: true });
+    }
+    if (message) $("#source-message").textContent = message;
+}
+
+async function pasteLatestImage(target) {
+    const tab = selected();
+    if (tab.busy) {
+        toast(text("Tab đang chạy, đợi xong rồi dán.", "This tab is busy; paste again when it finishes."));
+        return;
+    }
+    try {
+        const files = await readClipboardImageFiles();
+        if (!files.length) throw new Error(text("Clipboard không có ảnh.", "Clipboard contains no image."));
+        const file = files.slice(0, 1)[0];
+        if (target === "group") {
+            tab.mode = "combine";
+            let group = tab.extraGroups[tab.extraGroups.length - 1];
+            if (!group) {
+                group = { id: crypto.randomUUID(), images: [], prompt: "", avoid: "", expanded: false };
+                tab.extraGroups.push(group);
+            }
+            addImages([file], group);
+        } else {
+            addImages([file]);
+        }
+        if (tab.images.length) $("#paste-area")?.setAttribute("hidden", "");
+    } catch (error) {
+        showPasteArea(text(
+            `${error.message} Hãy chạm giữ vùng dán rồi chọn Dán để đưa ảnh vào tab này.`,
+            `${error.message} Touch and hold the paste area and choose Paste to add the image.`));
+    }
+}
+
+async function multiPasteDecoded(image) {
+    if (image.complete && image.naturalWidth > 0) return true;
+    try { await image.decode(); } catch { /* fetch-blocked content:// images need onload below */ }
+    if (image.naturalWidth > 0) return true;
+    return await new Promise(resolve => {
+        let settled = false;
+        const done = value => {
+            if (settled) return;
+            settled = true;
+            image.removeEventListener("load", onLoad);
+            image.removeEventListener("error", onError);
+            resolve(value);
+        };
+        const onLoad = () => done(image.naturalWidth > 0);
+        const onError = () => done(false);
+        image.addEventListener("load", onLoad);
+        image.addEventListener("error", onError);
+        window.setTimeout(() => done(image.naturalWidth > 0), 5000);
+    });
+}
+
+async function multiPasteCanvasFile(image, name) {
+    if (!(await multiPasteDecoded(image))) return null;
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (!width || !height) return null;
+    try {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(image, 0, 0, width, height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+        return blob ? new File([blob], name, { type: "image/png" }) : null;
+    } catch {
+        return null;
+    }
+}
+
+async function multiPasteImageFile(image, index) {
+    const src = image.currentSrc || image.getAttribute("src") || "";
+    if (!src) return null;
+    const name = `clipboard-${Date.now()}-${index + 1}.png`;
+    // fetch works for data: and blob: URLs and for http(s) images; Android may block
+    // fetch on content:// URIs, so the canvas path below is the fallback.
+    try {
+        const response = await fetch(src);
+        if (response.ok) {
+            const blob = await response.blob();
+            if (blob && blob.size) {
+                return new File([blob], name, { type: blob.type.startsWith("image/") ? blob.type : "image/png" });
+            }
+        }
+    } catch { /* fall through to the canvas */ }
+    return await multiPasteCanvasFile(image, name);
+}
+
+let multiPasteHarvesting = false;
+
+async function harvestMultiPasteZone() {
+    const zone = $("#multi-paste-zone");
+    if (!zone || !multiPasteDialog()?.open || multiPasteHarvesting) return;
+    multiPasteHarvesting = true;
+    let hadImages = false;
+    try {
+        const files = [];
+        while (zone.querySelector("img")) {
+            hadImages = true;
+            const images = [...zone.querySelectorAll("img")];
+            for (let index = 0; index < images.length; index++) {
+                const file = await multiPasteImageFile(images[index], files.length + index);
+                if (file) files.push(file);
+                images[index].remove();
+            }
+            if (zone.textContent.trim()) zone.textContent = "";
+        }
+        if (zone.textContent.trim()) {
+            zone.textContent = "";
+            $("#multi-paste-status").textContent = text("Chỉ nhận ảnh từ clipboard; chữ đã được bỏ.", "Only images are kept from the clipboard; text was cleared.");
+        }
+        if (!zone.querySelector("img") && zone.childNodes.length) zone.replaceChildren();
+        if (files.length) {
+            await queueMultiPasteFiles(files);
+        } else if (hadImages) {
+            $("#multi-paste-status").textContent = text("Không đọc được ảnh vừa chèn. Hãy chạm ảnh trong khay Clipboard.", "Could not read the inserted image. Tap the image in the keyboard clipboard.");
+        }
+    } finally {
+        multiPasteHarvesting = false;
+        if (multiPasteDialog()?.open && document.activeElement !== zone) zone.focus({ preventScroll: true });
+        if (zone.querySelector("img")) harvestMultiPasteZone();
+    }
+}
+
+$("#source-paste").addEventListener("click", () => {
+    if (settings.multiPaste === false) pasteLatestImage("source");
+    else openMultiPaste();
 });
-document.addEventListener("paste", event => {
-    if (event.target.closest("textarea,input")) return;
-    const images = Array.from(event.clipboardData?.items ?? [])
-        .filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter(Boolean);
+$("#group-paste").addEventListener("click", () => {
+    if (settings.multiPaste === false) pasteLatestImage("group");
+    else openMultiPaste();
+});
+$("#set-multi-paste")?.addEventListener("change", event => setMultiPasteSetting(event.target.checked));
+$("#multi-paste-enabled")?.addEventListener("change", event => setMultiPasteSetting(event.target.checked));
+$("#multi-paste-close").addEventListener("click", () => closeMultiPaste(false));
+$("#multi-paste-dialog").addEventListener("click", event => {
+    if (event.target === $("#multi-paste-dialog")) closeMultiPaste(false);
+});
+$("#multi-paste-latest").addEventListener("click", multiPasteFromClipboard);
+$("#multi-paste-clear").addEventListener("click", () => {
+    multiPasteTray.splice(0).forEach(multiPasteRelease);
+    $("#multi-paste-status").textContent = "";
+    renderMultiPaste();
+    $("#multi-paste-zone")?.focus({ preventScroll: true });
+});
+$("#multi-paste-source").addEventListener("click", multiPasteCommitSource);
+$("#multi-paste-group").addEventListener("click", multiPasteCommitGroup);
+$("#multi-paste-zone").addEventListener("input", () => {
+    harvestMultiPasteZone();
+});
+$("#multi-paste-zone").addEventListener("keydown", event => {
+    if (event.key === "Enter") event.preventDefault();
+});
+// Android IME commitContent delivers images through beforeinput.dataTransfer,
+// not through a paste event, so capture it on the zone itself.
+$("#multi-paste-zone").addEventListener("beforeinput", event => {
+    if (!multiPasteDialog()?.open) return;
+    const images = dataTransferImageFiles(event.dataTransfer);
     if (!images.length) return;
     event.preventDefault();
+    event.stopPropagation();
+    queueMultiPasteFiles(images);
+    $("#multi-paste-zone")?.focus({ preventScroll: true });
+}, true);
+// Gboard, Samsung Keyboard and Cốc Cốc insert <img src="content://..."> or a
+// blob/data URL into the contenteditable instead of firing paste.
+if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => { harvestMultiPasteZone(); })
+        .observe($("#multi-paste-zone"), { childList: true, subtree: true, characterData: true });
+}
+
+document.addEventListener("paste", event => {
+    const dialog = multiPasteDialog();
+    const target = event.target instanceof Element ? event.target : null;
+    if (dialog?.open) {
+        const images = clipboardImageFiles(event);
+        if (images.length) {
+            event.preventDefault();
+            event.stopPropagation();
+            queueMultiPasteFiles(images);
+            $("#multi-paste-zone")?.focus({ preventScroll: true });
+        }
+        return;
+    }
+    if (target?.closest("textarea,input")) return;
+    let images = clipboardImageFiles(event);
+    if (!images.length) return;
+    event.preventDefault();
+    if (settings.multiPaste === false) images = images.slice(0, 1);
     addImages(images);
 }, true);
 $("#editor").addEventListener("input", storeEditor);
@@ -5612,7 +6675,8 @@ $("#download").addEventListener("click", event => {
     }
     downloadConverted(format, quality);
 });
-$("#download-all").addEventListener("click", downloadAllResults);
+$("#download-all").addEventListener("click", () => downloadAllResults(false));
+$("#download-album")?.addEventListener("click", () => downloadAllResults(true));
 $("#image-viewer-close").addEventListener("click", closeImageViewer);
 $("#image-viewer").addEventListener("click", event => {
     if (event.target === $("#image-viewer")) closeImageViewer();
@@ -6576,13 +7640,13 @@ async function boot() {
     for (const tab of tabs) {
         if (tab.jobId) track(tab);
         if (tab.mode === "sequence" && tab.busy) {
-            if (tab.images.length !== tab.totalRounds || tab.images.some(image => !image.uploaded)) {
+            if (tab.images.length !== tab.totalRounds || tab.images.some(image => !image.uploaded && !image.stored && !image.file)) {
                 tab.busy = false;
                 setTabStatus(tab, "Lỗi: Ảnh chưa tải xong trước khi trang được mở lại.", "Có lỗi");
                 continue;
             }
             for (const task of tab.sequenceJobs) trackSequence(tab, task);
-            scheduleSequence(tab);
+            dispatch(tab);
         }
     }
 }

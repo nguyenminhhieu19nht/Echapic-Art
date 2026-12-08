@@ -284,7 +284,15 @@ def _request_json(url, payload=None, timeout=10.0):
     request = urllib.request.Request(url, data=body, headers=headers)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))
+        # Registered while open so a hard stop can close the socket Ollama is
+        # streaming over; without that the VLM call keeps the GPU busy.
+        from . import batch as _batch
+        _batch.track_socket(response)
+        try:
+            raw = response.read().decode("utf-8")
+        finally:
+            _batch.drop_socket(response)
+        return json.loads(raw)
 
 
 def _model_rank(name):
@@ -1480,7 +1488,20 @@ async def mobile_config(request):
     except Exception:
         pass
     return web.json_response({
-        "version": "1.0.5",
+        "version": "1.0.6",
+        "batch": {
+            "window": 16,
+            "min_window": 4,
+            "max_window": 16,
+            "strategy": "sliding",
+            "upload_ms": 2400,
+            "heavy_ms": 5600,
+            "thumbnail": 128,
+            "page_size": 60,
+            "reload_limit": 400,
+            "zip_max_items": _batch_settings()["zip_max_items"],
+            "zip_max_bytes": _batch_settings()["zip_max_bytes"],
+        },
         "auth": _auth_status(request),
         **security.config_state(),
         "vlm_enabled": _enabled(),
@@ -1527,6 +1548,15 @@ async def mobile_icon(request):
 
 def _journal_enabled():
     return _setting("LCIM_JOURNAL_ENABLED", "1").lower() not in _FALSE_VALUES
+
+
+def _batch_settings():
+    try:
+        from . import batch as _batch
+        return {"zip_max_items": _batch.zip_max_items(),
+                "zip_max_bytes": _batch.zip_max_bytes()}
+    except Exception:
+        return {"zip_max_items": 60, "zip_max_bytes": 512 * 1024 * 1024}
 
 
 def _image_ref(value, default_type="input"):
@@ -2426,6 +2456,12 @@ try:  # Optional tools must never break startup when a model is missing.
     _lcim_tools.install()
 except Exception as _tools_error:  # pragma: no cover
     logging.warning("LCIM optional tools unavailable: %s", _tools_error)
+
+try:  # Album Engine: batch skip / hard stop / ZIP. Routes only, no models.
+    from . import batch as _lcim_batch
+    _lcim_batch.install()
+except Exception as _batch_error:  # pragma: no cover
+    logging.warning("LCIM batch controls unavailable: %s", _batch_error)
 
 try:  # Auth guard goes first in the chain; must be registered before app start.
     security.install()

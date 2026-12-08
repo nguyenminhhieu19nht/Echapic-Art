@@ -116,6 +116,8 @@ function mockSource(fixture) {
         '    if (url.includes("/mobile/vlm-autotune")) return json({ available: true, denoise: 0.6, resolution: 768, speed: "balanced", structure: true, subject: true, preset: "balanced", rationale: "Small recolour.", confidence: 0.7, duration_ms: 500 });',
         '    if (url.includes("/mobile/vlm-review")) return json({ available: true, verdict: "pass", score: 96, summary: "No obvious new defects.", roles: [], model: "qwen2.5vl:3b", duration_ms: 500 });',
         '    if (url.includes("/mobile/report")) return json({ report: { id: "report-1" } });',
+        '    if (url.includes("/mobile/batch-control")) { const body = JSON.parse(init.body); (window.__batchControls = window.__batchControls || []).push(body); return json({ interrupted: true, dequeued: false, wiped: true, vlm_aborted: 0, temp_removed: { removed: 0 }, remaining: 0 }); }',
+        '    if (url.includes("/mobile/batch-album")) { const body = JSON.parse(init.body); return json({ token: "album-test", count: body.items.length }); }',
         '    if (url.includes("/mobile/vlm-trace")) return json(Object.assign({}, trace, { prompt_id: new URL(url, location.href).searchParams.get("prompt_id") || "x" }));',
         '    if (url.includes("/upload/image")) return original(input, init);',
         '    if (url.includes("/prompt")) { const body = JSON.parse(init.body); window.__submissions.push(body); window.__lastPromptId = body.prompt_id;',
@@ -202,6 +204,24 @@ async function count(selector) {
     return evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
 }
 
+async function openSettingsDialog() {
+    for (let attempt = 0; attempt < 20; attempt++) {
+        await click("#settings-open");
+        try {
+            await waitFor("document.querySelector('#settings-dialog').open", 900);
+            return;
+        } catch { await sleep(150); }
+    }
+    const diag = await evaluate(`({
+        open: [...document.querySelectorAll('dialog[open]')].map(node => node.id),
+        hidden: document.querySelector('#settings-dialog')?.hidden,
+        button: Boolean(document.querySelector('#settings-open')),
+    })`);
+    const errs = events.filter(event => event.method === "Runtime.exceptionThrown")
+        .map(event => event.params.exceptionDetails.exception?.description || event.params.exceptionDetails.text);
+    throw new Error(`settings dialog did not open ${JSON.stringify(diag)} errs=${errs.join(" | ")}`);
+}
+
 /* v1.0.5 UI: default-open, Token Lock info sheet, risk warning, password unlock
    and the sessionStorage session that survives a reload. Runs once (1280px). */
 async function testSecurityUi() {
@@ -210,8 +230,7 @@ async function testSecurityUi() {
     assert((await evaluate("document.querySelector('#auth-chip').hidden")) === true, "auth chip should stay hidden by default");
 
     // Settings -> Data -> Security: turning on Token Lock shows the info sheet first.
-    await click("#settings-open");
-    await waitFor("document.querySelector('#settings-dialog').open");
+    await openSettingsDialog();
     await click('.settings-nav button[data-panel="data"]');
     await waitFor("document.querySelector('#security-group') && !document.querySelector('#security-group').closest('.settings-panel').hidden");
     await evaluate("window.__oldEditorDocument = true");
@@ -225,9 +244,9 @@ async function testSecurityUi() {
     assert(/Unlocked/i.test(await text("#auth-chip")), "loopback should read Unlocked after enabling the token lock");
 
     // Turning it off again must pass through the security risk warning.
-    await click("#settings-open");
-    await waitFor("document.querySelector('#settings-dialog').open");
+    await openSettingsDialog();
     await click('.settings-nav button[data-panel="data"]');
+    await waitFor("document.querySelector('#set-token-lock')?.checked === true", 8000, "token lock state reflected in settings");
     await evaluate("window.__oldEditorDocument = true");
     await setChecked("#set-token-lock", false);
     await waitFor("document.querySelector('#confirm-dialog').open", 6000, "security risk warning");
@@ -237,8 +256,7 @@ async function testSecurityUi() {
     assert((await evaluate("document.querySelector('#auth-chip').hidden")) === true, "auth chip should hide once both locks are off");
 
     // Add a password, then turn on the password lock for the gate test.
-    await click("#settings-open");
-    await waitFor("document.querySelector('#settings-dialog').open");
+    await openSettingsDialog();
     await click('.settings-nav button[data-panel="data"]');
     await click("#password-add");
     await waitFor("document.querySelector('#password-dialog').open", 6000, "password dialog");
@@ -322,8 +340,7 @@ async function main() {
             if (viewport.width === 1280) await testSecurityUi();
 
             // Settings: language + theme, persisted across reload.
-            await click("#settings-open");
-            await waitFor("document.querySelector('#settings-dialog').open");
+            await openSettingsDialog();
             assert(await evaluate("Boolean(document.querySelector('#bg-file') && document.querySelector('#set-bg-zoom') && document.querySelector('#bg-reset'))"), "background controls missing");
             await click('[data-language="en"]');
             await click('[data-theme="dark"]');
@@ -533,6 +550,8 @@ async function main() {
                 await evaluate("window.__lostNext = false");
 
                 // Separate edits run in order and survive a reload mid-batch.
+                // v1.0.6 dispatch keeps the whole 16-image window in flight, so
+                // all six jobs start at once instead of the old five-job cap.
                 await click("#add-tab");
                 await setFiles("#source-file", sixFiles);
                 await waitFor("document.querySelectorAll('#image-list .image-item').length === 6");
@@ -541,32 +560,34 @@ async function main() {
                 const sequenceBase = await evaluate("window.__submissions.length");
                 await click("#run");
                 try {
-                    await waitFor(`window.__submissions.length === ${sequenceBase + 5}`, 20000, "five sequence jobs");
+                    await waitFor(`window.__submissions.length === ${sequenceBase + 6}`, 20000, "six sequence jobs");
                 } catch (error) {
                     const state = await evaluate(`(() => {
                         const data = JSON.parse(sessionStorage.getItem('qwen-editor-workspaces-v2'));
                         const tab = data.tabs.find(item => item.id === data.selectedId);
                         return { submissions: window.__submissions.length, status: document.querySelector('#status').textContent,
-                            busy: tab.busy, mode: tab.mode, images: tab.images.length, nextRound: tab.nextRound,
-                            total: tab.totalRounds, jobs: tab.sequenceJobs?.length, prompt: tab.prompt, runDisabled: document.querySelector('#run').disabled,
+                            busy: tab.busy, mode: tab.mode, images: tab.images.length, windowStart: tab.windowStart,
+                            total: tab.totalRounds, jobs: tab.sequenceJobs?.length, states: tab.states, prompt: tab.prompt, runDisabled: document.querySelector('#run').disabled,
                             held: window.__held };
                     })()`);
                     throw new Error(`${error.message}\n${JSON.stringify(state)}`);
                 }
                 const firstJob = await evaluate(`window.__submissions[${sequenceBase}].prompt_id`);
-                const firstGraphs = await evaluate(`window.__submissions.slice(${sequenceBase}, ${sequenceBase + 5}).map(item => item.prompt)`);
+                const firstGraphs = await evaluate(`window.__submissions.slice(${sequenceBase}, ${sequenceBase + 6}).map(item => item.prompt)`);
                 assert((await evaluate("document.querySelector('#prompt').disabled")) === true, "prompt should lock while running");
                 assert((await evaluate("document.querySelector('#resolution-number').disabled")) === true, "resolution should lock while running");
+                // The album panel shows the batch controls only in sequence mode.
+                assert((await evaluate("document.querySelector('#album-panel').hidden")) === false, "album panel missing during a batch");
+                assert((await evaluate("document.querySelector('#skip-run').hidden")) === false, "skip button missing during a batch");
+                assert((await evaluate("document.querySelector('#hard-stop').hidden")) === false, "hard stop button missing during a batch");
                 await send("Page.reload");
                 await waitFor("document.readyState === 'complete' && document.querySelector('#editor')");
                 assert((await evaluate("document.querySelector('#run').disabled")) === true, "run should stay disabled after reload");
                 await evaluate(`window.__setHeld(${JSON.stringify(firstJob)}, "done")`);
                 await waitFor("document.querySelectorAll('#result-list .result-item').length === 1", 15000, "first sequence result");
-                await waitFor("window.__submissions.length === 1", 15000, "fourth sequence job");
-                const lastGraph = await evaluate("window.__submissions[0].prompt");
                 await evaluate("window.__releaseAll()");
                 await waitFor("/Hoàn tất 6 lượt theo thứ tự/.test(document.querySelector('#status').textContent)", 25000, "sequence complete");
-                const sequenceGraphs = [...firstGraphs, lastGraph];
+                const sequenceGraphs = firstGraphs;
                 for (const item of sequenceGraphs) {
                     assert(Object.keys(item["5"].inputs).filter(key => key.startsWith("images.image_")).length === 1, "sequence image slots wrong");
                     assert(/Apply the same edit independently/.test(item["5"].inputs.prompt), "sequence prompt missing");
@@ -594,6 +615,31 @@ async function main() {
                 await click('[data-language="vi"]');
                 await click("#settings-done");
 
+                // v1.0.6 Album: more than five images open at once, Skip and Hard stop.
+                await click("#add-tab");
+                await setFiles("#source-file", sixFiles);
+                await waitFor("document.querySelectorAll('#image-list .image-item').length === 6");
+                await setValue("#prompt", "Album skip and stop");
+                await evaluate("window.__holdNew = true; window.__batchControls = []");
+                const albumBase = await evaluate("window.__submissions.length");
+                await click("#run");
+                await waitFor(`window.__submissions.length === ${albumBase + 6}`, 20000, "six album jobs in one window");
+                await waitFor("document.querySelectorAll('#album-grid .album-cell').length === 6", 8000, "album grid cells");
+                assert((await evaluate("document.querySelector('#album-panel').hidden")) === false, "album panel hidden during a batch");
+                await waitFor("/6\\/16/.test(document.querySelector('#album-progress').textContent)", 8000, "album progress window count");
+                assert(/0\/6 xong/.test(await evaluate("document.querySelector('#album-progress').textContent")), `album progress text missing: ${await evaluate("document.querySelector('#album-progress').textContent")}`);
+                // Skip the image currently drawing: its job is interrupted, state skipped.
+                await click("#skip-run");
+                await waitFor("document.querySelectorAll('#album-grid .album-cell.state-skipped').length === 1", 8000, "skipped album cell");
+                await waitFor("window.__batchControls.some(c => c.action === 'skip')", 8000, "skip batch-control call");
+                // Hard stop needs two taps; finished and skipped images stay.
+                await click("#hard-stop");
+                assert(/lần nữa/i.test(await text("#hard-stop")), "hard stop did not arm on the first tap");
+                await click("#hard-stop");
+                await waitFor("window.__batchControls.some(c => c.action === 'hard_stop')", 8000, "hard_stop batch-control call");
+                await waitFor("document.querySelectorAll('#album-grid .album-cell.state-stopped').length >= 4", 8000, "stopped album cells");
+                assert(/DỪNG|dừng lô/i.test(await text("#status")), `hard stop status missing: ${await text("#status")}`);
+                await evaluate("window.__holdNew = false");
                 // A missing job inside a sequence shows a per-image error.
                 await click("#add-tab");
                 await setFiles("#source-file", sixFiles[0]);
@@ -604,6 +650,162 @@ async function main() {
                 await waitFor("document.querySelectorAll('#result-list .result-error').length === 1", 20000, "sequence error");
                 assert((await evaluate("document.querySelector('#run').disabled")) === false, "run not re-enabled after sequence error");
             }
+
+            // Multi-paste tray: two consecutive paste events fill it, then load as source.
+            await click("#add-tab");
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 0");
+            await click("#source-paste");
+            await waitFor("document.querySelector('#multi-paste-dialog').open");
+            const traySheet = await evaluate(`(() => {
+                const rect = document.querySelector('#multi-paste-dialog .sheet').getBoundingClientRect();
+                return { left: rect.left, right: rect.right, width: innerWidth,
+                    overflow: document.documentElement.scrollWidth - innerWidth,
+                    focused: document.activeElement.id };
+            })()`);
+            assert(traySheet.overflow <= 1, `multi-paste overflow at ${viewport.width}: ${traySheet.overflow}`);
+            assert(traySheet.left >= -1 && traySheet.right <= traySheet.width + 1, `multi-paste sheet off-screen at ${viewport.width}`);
+            assert(traySheet.focused === "multi-paste-zone", `multi-paste zone not focused: ${traySheet.focused}`);
+            await evaluate(`(async () => {
+                const draw = color => new Promise(resolve => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 48; canvas.height = 48;
+                    const context = canvas.getContext('2d');
+                    context.fillStyle = color; context.fillRect(0, 0, 48, 48);
+                    canvas.toBlob(resolve, 'image/png');
+                });
+                const paste = blobs => {
+                    const transfer = new DataTransfer();
+                    blobs.forEach((blob, index) => transfer.items.add(new File([blob], 'clip-' + index + '.png', { type: 'image/png' })));
+                    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+                    Object.defineProperty(event, 'clipboardData', { value: transfer });
+                    document.dispatchEvent(event);
+                };
+                paste([await draw('#e0492f')]);
+                paste([await draw('#2f6fe0')]);
+            })()`);
+            await waitFor("document.querySelectorAll('#multi-paste-grid .multi-paste-item').length === 2", 8000, "two pasted thumbnails");
+            assert((await evaluate("document.querySelector('#multi-paste-dialog').open")) === true, "multi-paste dialog closed after paste");
+            assert((await evaluate("document.activeElement.id")) === "multi-paste-zone", "multi-paste focus lost after paste");
+            const tabsBeforePaste = await evaluate("document.querySelectorAll('#tabs .tab-item').length");
+            await click("#multi-paste-source");
+            await waitFor("!document.querySelector('#multi-paste-dialog').open");
+            // In sequence mode the tray fills this tab's album instead of
+            // spawning one tab per image; both files land as album images.
+            await waitFor("document.querySelectorAll('#album-grid .album-cell').length === 2", 8000, "pasted album images");
+            const tabsAfterPaste = await evaluate("document.querySelectorAll('#tabs .tab-item').length");
+            assert(tabsAfterPaste === tabsBeforePaste, `sequence paste should not add tabs: ${tabsBeforePaste} -> ${tabsAfterPaste}`);
+            await click('[data-mode="combine"]');
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 2", 8000, "pasted source images in combine");
+
+            // The same tray adds every image to the current tab's reference group.
+            await click("#source-paste");
+            await waitFor("document.querySelector('#multi-paste-dialog').open");
+            await evaluate(`(async () => {
+                const draw = color => new Promise(resolve => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 48; canvas.height = 48;
+                    const context = canvas.getContext('2d');
+                    context.fillStyle = color; context.fillRect(0, 0, 48, 48);
+                    canvas.toBlob(resolve, 'image/png');
+                });
+                const transfer = new DataTransfer();
+                const colors = ['#28a05a', '#d8a22c'];
+                for (let index = 0; index < colors.length; index++) {
+                    const blob = await draw(colors[index]);
+                    transfer.items.add(new File([blob], 'group-' + index + '.png', { type: 'image/png' }));
+                }
+                const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+                Object.defineProperty(event, 'clipboardData', { value: transfer });
+                document.dispatchEvent(event);
+            })()`);
+            await waitFor("document.querySelectorAll('#multi-paste-grid .multi-paste-item').length === 2", 8000, "group pasted thumbnails");
+            await click("#multi-paste-group");
+            await waitFor("!document.querySelector('#multi-paste-dialog').open");
+            await waitFor("document.querySelectorAll('#extra-groups .image-item').length === 2", 8000, "pasted group images");
+            assert((await evaluate("document.querySelector('[data-mode=\"combine\"]').getAttribute('aria-pressed')")) === "true", "group paste did not switch to combine");
+
+            // Android IME commitContent: beforeinput carries image files.
+            await click("#source-paste");
+            await waitFor("document.querySelector('#multi-paste-dialog').open");
+            const beforeInput = await evaluate(`(async () => {
+                const blob = await new Promise(resolve => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 48; canvas.height = 48;
+                    const context = canvas.getContext('2d');
+                    context.fillStyle = '#8a4fd2'; context.fillRect(0, 0, 48, 48);
+                    canvas.toBlob(resolve, 'image/png');
+                });
+                const transfer = new DataTransfer();
+                transfer.items.add(new File([blob], 'ime-commit.png', { type: 'image/png' }));
+                const zone = document.querySelector('#multi-paste-zone');
+                const event = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertFromPaste' });
+                Object.defineProperty(event, 'dataTransfer', { value: transfer });
+                zone.dispatchEvent(event);
+                return { prevented: event.defaultPrevented, open: document.querySelector('#multi-paste-dialog').open };
+            })()`);
+            assert(beforeInput.prevented && beforeInput.open, `beforeinput image not captured: ${JSON.stringify(beforeInput)}`);
+            await waitFor("document.querySelectorAll('#multi-paste-grid .multi-paste-item').length === 1", 8000, "IME beforeinput image");
+
+            // Android keyboard DOM injection: an <img> inside the zone becomes a tray image.
+            await evaluate(`(() => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 48; canvas.height = 48;
+                const context = canvas.getContext('2d');
+                context.fillStyle = '#2d9c75'; context.fillRect(0, 0, 48, 48);
+                const image = document.createElement('img');
+                image.src = canvas.toDataURL('image/png');
+                const zone = document.querySelector('#multi-paste-zone');
+                zone.appendChild(image);
+                zone.dispatchEvent(new Event('input', { bubbles: true }));
+            })()`);
+            await waitFor("document.querySelectorAll('#multi-paste-grid .multi-paste-item').length === 2", 8000, "keyboard injected image");
+            const zoneState = await evaluate(`(() => {
+                const zone = document.querySelector('#multi-paste-zone');
+                return { images: zone.querySelectorAll('img').length, text: zone.textContent.trim() };
+            })()`);
+            assert(zoneState.images === 0 && zoneState.text === "", `multi-paste zone not cleared: ${JSON.stringify(zoneState)}`);
+            await click("#multi-paste-clear");
+            await click("#multi-paste-close");
+            await waitFor("!document.querySelector('#multi-paste-dialog').open");
+
+            // Switch multi-paste off: the button pastes only the latest image, no tray.
+            await click("#add-tab");
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 0");
+            const toggled = await evaluate(`(() => {
+                const setting = document.querySelector('#set-multi-paste');
+                setting.checked = false;
+                setting.dispatchEvent(new Event('change', { bubbles: true }));
+                return { setting: setting.checked, dialog: document.querySelector('#multi-paste-enabled').checked };
+            })()`);
+            assert(!toggled.setting && !toggled.dialog, `multi-paste toggles did not sync: ${JSON.stringify(toggled)}`);
+            const pasteLabel = await evaluate("document.querySelector('#source-paste span[data-en]').textContent");
+            assert(/ảnh mới nhất/.test(pasteLabel), `paste label not updated: ${pasteLabel}`);
+            await evaluate(`(async () => {
+                const blob = await new Promise(resolve => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 40; canvas.height = 40;
+                    const context = canvas.getContext('2d');
+                    context.fillStyle = '#c96a2f'; context.fillRect(0, 0, 40, 40);
+                    canvas.toBlob(resolve, 'image/png');
+                });
+                let clipboard = navigator.clipboard;
+                if (!clipboard) {
+                    clipboard = {};
+                    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+                }
+                Object.defineProperty(clipboard, 'read', {
+                    configurable: true,
+                    value: async () => [{ types: ['image/png'], getType: async () => blob }],
+                });
+            })()`);
+            await click("#source-paste");
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 1", 8000, "latest clipboard image");
+            assert((await evaluate("document.querySelector('#multi-paste-dialog').open")) === false, "multi-paste dialog opened while disabled");
+            await evaluate(`(() => {
+                const setting = document.querySelector('#set-multi-paste');
+                setting.checked = true;
+                setting.dispatchEvent(new Event('change', { bubbles: true }));
+            })()`);
 
             const overflow = await evaluate("document.documentElement.scrollWidth - innerWidth");
             assert(overflow <= 1, `horizontal overflow at ${viewport.width}: ${overflow}`);

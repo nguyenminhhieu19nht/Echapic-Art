@@ -343,7 +343,13 @@ async def mobile_vram_release(request):
 
 
 def cleanup_temp(hours: float = 24.0, input_dir: str | None = None, names=None) -> dict:
-    """Delete editor temp uploads older than ``hours``. Never touches user files."""
+    """Delete editor temp uploads older than ``hours``. Never touches user files.
+
+    When ``names`` is given the caller names exactly what to delete (a finished
+    image's prepared/mask files, or a hard stop's whole album) and the age rule
+    is skipped: by then the job has settled or been interrupted, so nothing is
+    still reading the file.
+    """
     cutoff = time.time() - max(0.0, hours) * 3600.0
     removed, freed = 0, 0
     allow = {str(name) for name in (names or []) if name}
@@ -359,10 +365,7 @@ def cleanup_temp(hours: float = 24.0, input_dir: str | None = None, names=None) 
             stat = entry.stat()
         except OSError:
             continue
-        if allow:
-            if stat.st_mtime > time.time() - 30:  # let the running job finish reading it
-                continue
-        elif stat.st_mtime > cutoff:
+        if not allow and stat.st_mtime > cutoff:
             continue
         try:
             entry.unlink()

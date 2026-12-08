@@ -105,6 +105,7 @@ HEAVY_PATHS = {
     "/mobile/vram/release",
     "/mobile/privacy/purge",
     "/mobile/maintenance/cleanup",
+    "/mobile/batch-zip",
 }
 UPLOAD_PATHS = {"/upload/image", "/upload/mask"}
 

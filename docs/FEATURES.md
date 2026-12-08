@@ -1,6 +1,6 @@
 # Features and settings
 
-**Echapic Art v1.0.5.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
+**Echapic Art v1.0.6.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 
@@ -23,8 +23,21 @@ The mode is chosen from the `M / D / A / T` badge above the form. Text-to-Image 
 
 ### 2. Processing layouts
 
-- **Separate edits** — each source image is its own job; up to five are queued. Results appear one by one. With two or more results, **Download all images (ZIP)** appears.
+- **Separate edits** — each source image is its own job inside the tab's **album**. The Album Engine runs a sliding window (default 16) or a wave, uploads per job and cleans temp files after each image. Results appear one by one; one tap **Skip this image** or two taps **Hard stop**. With two or more results, **Download all images (ZIP)** appears; above 20 results the server streams the ZIP.
 - **Combine images** — all images and reference groups go into one job; the first image sets the output ratio. Mask/outpainting only runs in this layout.
+
+### 2b. Album Engine
+
+| Control | Behaviour |
+|---|---|
+| Strategy | `sliding` keeps the window full; `wave` runs a block then the next |
+| Window | 4 / 8 / 16 images in flight; default 16 |
+| Progress | `done/total` plus the images currently in the window |
+| Grid | 60 images per page, seven states: waiting / queued / drawing / done / skipped / stopped / error |
+| Skip | One tap cancels this image's upload/VLM or interrupts its GPU job |
+| Hard stop | Two taps within two seconds wipe the queue, interrupt the GPU, close the VLM socket and clean temp files; finished images are kept |
+| Reload | Original Files live in IndexedDB; above 400 images the reload snapshot is flagged instead of stored |
+| Pacing | Upload ≥2400 ms, heavy ≥5600 ms; automatic on remote access, off on loopback |
 
 ### 3. Source and references
 
@@ -176,8 +189,21 @@ Chọn từ huy hiệu `M / D / A / T` phía trên form. Tạo từ văn bản n
 
 ### 2. Cách xử lý
 
-- **Xử lý theo lượt** — mỗi ảnh một job, tối đa 5 job xếp hàng; kết quả hiện dần. Có từ 2 kết quả thì hiện **Tải tất cả ảnh (ZIP)**.
+- **Xử lý theo lượt** — mỗi ảnh một job trong **album** của tab. Album Engine chạy cửa sổ trượt (mặc định 16) hoặc từng đợt, tải ảnh theo từng job và dọn file tạm sau mỗi ảnh. Kết quả hiện dần; một chạm **Bỏ qua ảnh này** hoặc hai chạm **Dừng tất cả**. Có từ 2 kết quả thì hiện **Tải tất cả ảnh (ZIP)**; trên 20 kết quả máy chủ tự stream ZIP.
 - **Ghép ảnh** — mọi ảnh và nhóm tham chiếu vào một job; ảnh đầu quyết định tỷ lệ. Mask/outpaint chỉ chạy ở chế độ này.
+
+### 2b. Album Engine
+
+| Điều khiển | Hành vi |
+|---|---|
+| Chiến lược | `sliding` giữ đầy cửa sổ; `wave` chạy một khối rồi khối kế |
+| Cửa sổ | 4 / 8 / 16 ảnh chạy cùng lúc; mặc định 16 |
+| Tiến độ | `xong/tổng` kèm số ảnh đang trong cửa sổ |
+| Lưới | 60 ảnh mỗi trang, bảy trạng thái: waiting / queued / drawing / done / skipped / stopped / error |
+| Bỏ qua | Một chạm hủy upload/VLM của ảnh này hoặc ngắt job GPU của nó |
+| Dừng tất cả | Hai chạm trong hai giây dọn queue, ngắt GPU, đóng socket VLM và dọn file tạm; ảnh đã xong được giữ |
+| Reload | File gốc nằm trong IndexedDB; trên 400 ảnh bản lưu reload chỉ cảnh báo thay vì lưu |
+| Nhịp | Upload ≥2400 ms, nặng ≥5600 ms; tự bật khi truy cập từ xa, tắt trên loopback |
 
 ### 3. Ảnh gốc và tham chiếu
 
@@ -329,8 +355,21 @@ Echapic Art 的核心服务是**本机私密图像到图像**编辑：保留原�
 
 ### 2. 处理方式
 
-- **逐张处理** — 每张图一个任务，最多 5 个排队，结果逐个出现；两个以上结果时出现**下载全部（ZIP）**。
+- **逐张处理** — 每张图是标签页**相册**中的一个任务。相册引擎运行滑动窗口（默认 16）或分波，按任务上传并在每张后清理临时文件。结果逐个出现；一次点击**跳过此图**或两次点击**全部停止**。两个以上结果时出现**下载全部（ZIP）**；超过 20 个结果时由服务器流式打包。
 - **合成图片** — 所有图片与参考组进入一个任务；第一张决定比例。遮罩/扩图只在此模式运行。
+
+### 2b. 相册引擎
+
+| 控件 | 行为 |
+|---|---|
+| 策略 | `sliding` 保持窗口满载；`wave` 先跑完一组再跑下一组 |
+| 窗口 | 4 / 8 / 16 张同时运行；默认 16 |
+| 进度 | `完成/总数` 以及窗口内的张数 |
+| 网格 | 每页 60 张，七种状态：waiting / queued / drawing / done / skipped / stopped / error |
+| 跳过 | 一次点击取消该图的上传/VLM，或中断它的 GPU 任务 |
+| 全部停止 | 两秒内点两次清空队列、中断 GPU、关闭 VLM 套接字并清理临时文件；已完成的保留 |
+| 刷新 | 原始文件存入 IndexedDB；超过 400 张只标记刷新快照而不存储 |
+| 限速 | 上传 ≥2400 ms、重型 ≥5600 ms；远程访问自动开启，回环关闭 |
 
 ### 3. 原图与参考
 
