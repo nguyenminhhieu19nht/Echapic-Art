@@ -2,6 +2,12 @@
 
 All notable changes to Echapic Art. Newest first. Each release is written **English → Tiếng Việt → 中文**.
 
+> [!IMPORTANT]
+> **Project status — paused indefinitely at v1.0.7 (2026-12-10).**
+> **English** — Development is paused indefinitely. No further releases or security patches are planned. The full source stays open under the MIT License for community use, study, self-hosting and forks.
+> **Tiếng Việt** — Dự án tạm ngưng phát triển vô thời hạn. Không có bản phát hành hay bản vá bảo mật mới. Toàn bộ mã nguồn vẫn mở dưới giấy phép MIT cho cộng đồng sử dụng, nghiên cứu và fork.
+> **中文** — 项目无限期暂停开发，不再发布新版本或安全补丁。全部源代码仍以 MIT 许可证公开，供社区使用、研究、自行部署和 fork。
+
 ---
 
 ## v1.0.7 — 2026-12-09

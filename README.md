@@ -3,7 +3,16 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Privacy: local by default](https://img.shields.io/badge/privacy-local%20by%20default-2fb7a6.svg)](#security-and-privacy)
 [![Version](https://img.shields.io/badge/version-1.0.7-087b70.svg)](CHANGELOG.md)
-[![Status](https://img.shields.io/badge/status-beta-f5a623.svg)](#beta-testers-wanted)
+[![Status](https://img.shields.io/badge/status-paused%20indefinitely-lightgrey.svg)](#project-status)
+
+> [!IMPORTANT]
+> ## ⏸️ Project status: paused indefinitely at v1.0.7
+>
+> **English** — Development of Echapic Art is **paused indefinitely** as of **v1.0.7**. No new features, releases or security patches are planned. The **entire source code remains open and public under the MIT License**: you are free to use, study, modify, self-host and fork it for any purpose, including commercial use. The repository is kept online as a reference for the community.
+>
+> **Tiếng Việt** — Dự án Echapic Art **tạm ngưng phát triển vô thời hạn** kể từ **v1.0.7**. Sẽ không có tính năng, bản phát hành hay bản vá bảo mật mới. **Toàn bộ mã nguồn vẫn mở công khai dưới giấy phép MIT**: bạn được tự do sử dụng, nghiên cứu, chỉnh sửa, tự triển khai và fork cho bất kỳ mục đích nào, kể cả thương mại. Kho mã được giữ lại làm tài liệu tham khảo cho cộng đồng.
+>
+> **中文** — Echapic Art 项目自 **v1.0.7** 起**无限期暂停开发**。不再计划推出新功能、新版本或安全补丁。**全部源代码仍以 MIT 许可证公开**：可自由使用、研究、修改、自行部署和 fork，包括商业用途。代码仓库将保留供社区参考。
 
 > **Beta · v1.0.7.** Echapic Art now ships a **stable album queue** (serialized, retrying uploads and independent Blob copies), a **prompt & knowledge module library** with six built-in categories and groups, an **opt-in web reference distiller**, clearer **dark-lighting / skin-tone / garment locks**, a structural **line blueprint** lock, boundary-ring mask colour harmony, and UI/UX fixes (hide-all when progress is hidden, no hard-stop icon, VLM reasoning reload, no-ZIP photo download, result zoom/pan). The editor still opens directly until you turn on a lock. **Testers wanted:** run it on your own machine, then send feedback through [GitHub Issues](https://github.com/nguyenminhhieu19nht/Echapic-Art/issues).
 

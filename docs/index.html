@@ -80,15 +80,20 @@
     nav a[aria-current="true"] { font-weight: 700; }
     .note { border-left: 3px solid; padding-left: 1rem; }
     .badge { display: inline-block; vertical-align: middle; font-size: .55em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #7a4b00; background: #ffce6b; border-radius: .35rem; padding: .15rem .45rem; }
+    .badge-paused { color: #41464b; background: #d6d9dd; }
+    .paused-banner { border: 1px solid #9aa0a6; border-radius: .5rem; padding: .75rem 1rem; background: color-mix(in srgb, #9aa0a6 16%, transparent); }
     .beta-banner { border: 1px solid #d99a00; border-radius: .5rem; padding: .75rem 1rem; background: color-mix(in srgb, #ffce6b 18%, transparent); }
     footer { border-top: 1px solid; padding-top: 1rem; }
   </style>
 </head>
 <body>
   <header>
-    <h1>Echapic Art <span class="badge">Beta</span></h1>
-    <p><strong>Local, private image-to-image photo editor for Windows.</strong> Version 1.0.5.</p>
+    <h1>Echapic Art <span class="badge badge-paused">Paused</span></h1>
+    <p><strong>Local, private image-to-image photo editor for Windows.</strong> Version 1.0.7.</p>
     <nav aria-label="Language"><a href="#en">English</a> · <a href="#vi" lang="vi">Tiếng Việt</a> · <a href="#zh" lang="zh">中文</a></nav>
+    <p class="paused-banner"><strong>⏸️ Paused indefinitely at v1.0.7.</strong> Development of Echapic Art is paused indefinitely. No new features, releases or security patches are planned. The <strong>entire source code remains open under the MIT License</strong> — free to use, study, modify, self-host and fork.<br>
+    <strong>Tiếng Việt:</strong> Dự án tạm ngưng phát triển vô thời hạn từ v1.0.7. Không có bản phát hành hay bản vá bảo mật mới. Toàn bộ mã nguồn vẫn mở dưới giấy phép MIT — tự do sử dụng, nghiên cứu, chỉnh sửa, tự triển khai và fork.<br>
+    <strong>中文：</strong>项目自 v1.0.7 起无限期暂停开发，不再发布新版本或安全补丁。全部源代码仍以 MIT 许可证公开 —— 可自由使用、研究、修改、自行部署和 fork。</p>
     <p class="beta-banner"><strong>Beta v1.0.5.</strong> This release adds two opt-in locks — Token Lock and Password Lock, both off by default — with offline recovery through <code>Reset-Auth.bat</code>. Local, private image-to-image stays the core service. <strong>Testers wanted:</strong> run one real edit and <a href="https://github.com/nguyenminhhieu19nht/Echapic-Art/issues">send feedback on GitHub Issues</a>.</p>
   </header>
   <main>

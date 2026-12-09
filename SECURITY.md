@@ -1,5 +1,12 @@
 # Security policy / Chính sách bảo mật / 安全策略
 
+> [!IMPORTANT]
+> **Project status — paused indefinitely at v1.0.7.** / **Dự án tạm ngưng vô thời hạn** / **项目无限期暂停**
+>
+> **English** — Echapic Art is no longer actively maintained. **No new security patches or advisories will be issued.** The source remains open under the MIT License, so you may review, patch and fork it yourself. Use it at your own risk.
+> **Tiếng Việt** — Echapic Art không còn được bảo trì tích cực. **Sẽ không có bản vá hay thông báo bảo mật mới.** Mã nguồn vẫn mở dưới giấy phép MIT để bạn tự xem xét, vá lỗi và fork. Tự chịu rủi ro khi sử dụng.
+> **中文** — Echapic Art 已不再积极维护，**不会发布新的安全补丁或公告**。源代码仍以 MIT 许可证公开，你可自行审查、修补并 fork。使用风险自负。
+
 ## Report a vulnerability privately
 
 For a security issue in Echapic Art, use the repository's **Security → Advisories → Report a vulnerability** option if available. If it is not available, ask the maintainers for a private reporting channel in a public issue without describing the vulnerability. Do not post vulnerability details publicly before coordinating with the maintainers.
