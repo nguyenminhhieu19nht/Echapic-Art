@@ -54,6 +54,7 @@ Echapic Art is built around **editing an image you already have**. The main work
 - **Prompt & knowledge module library** — open **Library** in the Edit request header: six built-in categories, custom variables, named **groups**, module create/edit/duplicate/delete, and **AI picks modules**.
 - **Opt-in web reference harvester** — off by default (`LCIM_WEB_SEARCH=0`) and separate from editing. In its own dialog: search 4–12 samples (DuckDuckGo / Wikimedia, SSRF-blocked), tick the ones you like or let the VLM choose, then **Distill** into a finished module.
 - **UI/UX fixes** — hidden progress now hides Run/Stop/Skip/Hard-stop (only *Show progress* remains); Hard stop has no icon; the VLM reasoning sheet reloads from `/mobile/vlm-trace` and offers **Analyze VLM now**; **Download all to Photos (no ZIP)** saves each image with the auth header; the result frame zooms/pans and the **Split** toggle is a compact button on the Before/After bar.
+- **Storage & permanent cleanup** — **Settings → Data** now lists every stored item with its real size (temp inputs, rendered outputs, run journal + VLM trace, error reports + audit log, downloaded references/custom modules, system caches, plus the four browser stores) and a **Delete permanently** button per item. **Clean all data (everything to date)** runs a two-step confirmation and wipes the six disk targets and the four browser stores while keeping AI models, the ComfyUI core and the security keys. A startup sweep also clears editor temp files older than 6 hours and empties `temp/`.
 
 ### What is new in v1.0.6
 
@@ -190,6 +191,7 @@ Echapic Art xoay quanh việc **chỉnh sửa một ảnh bạn đã có**. Lu�
 - **Kho thư viện module prompt & tri thức** — mở **Kho thư viện** ở tiêu đề Yêu cầu: 6 danh mục dựng sẵn, biến tùy chỉnh, **nhóm** đặt tên, tạo/sửa/nhân bản/xóa module, và **AI tự chọn module**.
 - **Học từ Internet (tùy chọn)** — mặc định TẮT (`LCIM_WEB_SEARCH=0`) và tách khỏi luồng chỉnh ảnh. Dialog riêng: tìm 4–12 ảnh mẫu (DuckDuckGo / Wikimedia, chặn SSRF), tick ảnh ưng ý hoặc để VLM chọn, rồi **Chưng cất** thành module hoàn chỉnh.
 - **Sửa lỗi UI/UX** — ẩn tiến độ nay ẩn cả Chạy / Dừng / Bỏ qua / Dừng tất cả (chỉ còn *Hiện tiến độ*); nút Dừng tất cả không icon; khung suy luận VLM tự tải lại từ `/mobile/vlm-trace` và có **Phân tích VLM ngay**; **Tải tất cả về Ảnh (Không nén ZIP)** lưu từng ảnh kèm auth header; khung kết quả zoom/pan và nút **Chia đôi** thu gọn trên thanh Trước/Sau.
+- **Dọn dẹp dữ liệu & tối ưu dung lượng** — **Cài đặt → Dữ liệu** nay liệt kê từng mục kèm dung lượng thực tế (ảnh tạm, ảnh kết quả, nhật ký chạy + trace VLM, báo cáo lỗi + audit, ảnh tham chiếu/module tự tạo, cache hệ thống, cùng 4 kho trình duyệt) và nút **Xóa vĩnh viễn** riêng từng mục. **Dọn sạch tất cả dữ liệu (Từ trước tới nay)** mở hộp xác nhận 2 bước và xóa 6 mục trên ổ đĩa + 4 kho trình duyệt, vẫn giữ model AI, ComfyUI lõi và khóa bảo mật. Cơ chế tự dọn khi khởi động còn xóa file tạm editor cũ hơn 6 giờ và làm sạch `temp/`.
 
 ### Mới trong v1.0.6
 
@@ -316,6 +318,7 @@ Echapic Art 围绕**编辑你已有的图片**构建。主流程是图像到图�
 - **提示词与知识模块库** — 在请求标题打开 **资源库**：6 个内置类别、自定义变量、命名 **组**、模块增删改复制，以及 **AI 选模块**。
 - **可选的网络参考采集** — 默认关闭（`LCIM_WEB_SEARCH=0`）且与修图分离。独立对话框：搜索 4–12 张样图（DuckDuckGo / Wikimedia，封锁 SSRF），勾选喜欢的或让 VLM 选择，再 **提炼** 为完整模块。
 - **UI/UX 修复** — 隐藏进度时同时隐藏 运行/停止/跳过/全部停止（仅留 *显示进度*）；全部停止无图标；VLM 推理面板自动从 `/mobile/vlm-trace` 重载并提供 **立即分析 VLM**；**全部下载到相册（不打包 ZIP）** 带鉴权逐张保存；结果框支持缩放/平移，**分割** 收为 前/后 栏上的小按钮。
+- **存储清理与永久删除** — **设置 → 数据** 现列出每个存储项及其真实大小（临时输入、已渲染输出、运行日志 + VLM 推理、错误报告 + 审计日志、下载的参考图/自定义模块、系统缓存，以及四个浏览器存储），每项都有 **永久删除** 按钮。**清除全部数据（至今为止）** 经两步确认后清除 6 个磁盘目标与 4 个浏览器存储，同时保留 AI 模型、ComfyUI 核心与安全密钥。启动时还会清理超过 6 小时的编辑器临时文件并清空 `temp/`。
 
 ### v1.0.6 新增
 

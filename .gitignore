@@ -13,14 +13,20 @@
 !/downloads/model-metadata.json
 
 # Local logs, screenshots from test runs and personal edit history.
-/logs/
+# Keep only the shared UI fixture so the app/tests have a stable sample image.
+/logs/*
+!/logs/ui-fixture.png
 /test-output/
 **/test-output/
 
-# Per-user data written by the editor at runtime (journal, reports).
+# Per-user data written by the editor at runtime (journal, reports, audit).
 /custom_nodes/local_mobile_editor/data/
 **/data/run-journal.jsonl
 **/data/reports.jsonl
+**/data/audit.log*
+**/data/library-refs/
+**/data/auth-config.json
+**/data/auth-token.txt
 
 # Remote-access runtime files. Scripts are tracked; installers and evidence
 # produced on a specific machine are not.
@@ -52,10 +58,10 @@ desktop.ini
 # Local-only development notes and one-off scripts. They are useful on the
 # author's machine but are not part of the public product.
 /UPGRADE-PLAN.md
-/build-tested-workflow.py
-/configure_workflow.py
-/finalize-report.py
-/test-edit.py
+/scripts/build-tested-workflow.py
+/scripts/configure_workflow.py
+/scripts/finalize-report.py
+/scripts/test-edit.py
 /workflows/Qwen Image 2.1 - Simple Image Editor - Tested.json
 /workflows/test-api.json
 /remote-access/test-private-link.py

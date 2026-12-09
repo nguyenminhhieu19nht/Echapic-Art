@@ -149,6 +149,26 @@ def _default_library():
     return {"modules": _seed_modules(), "groups": []}
 
 
+def reset_library():
+    """Permanently clear the library: delete downloaded refs and restore seeds.
+
+    The six built-in categories and their seed modules always remain, so the
+    library returns to the shipped default instead of an empty list.
+    """
+    try:
+        if _REFS.exists():
+            for entry in _REFS.iterdir():
+                try:
+                    if entry.is_file():
+                        entry.unlink()
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    _save(_default_library())
+    return {"modules": len(_seed_modules()), "groups": 0}
+
+
 def _normalize_module(raw, keep_id=None):
     if not isinstance(raw, dict):
         return None

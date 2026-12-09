@@ -8628,6 +8628,7 @@ async function boot() {
     bindUpgrade();
     bindV103();
     bindV107();
+    bindStorageCleanup();
     restore();
     applyPreferences();
     loadAppBackground();
@@ -8658,3 +8659,293 @@ async function boot() {
     }
 }
 boot();
+/* ---------- v1.0.7 Storage & permanent cleanup ---------- */
+const STORAGE_DISK_META = {
+    temp_inputs: { name: "Ảnh tạm đầu vào & Mask xử lý", nameEn: "Temp inputs & processing masks",
+        desc: "input/editor-*, prepared-*, mask-*, sam-*, bgcut-*, control-*, t2i-* · temp/" },
+    outputs: { name: "Ảnh kết quả đã render", nameEn: "Rendered result images",
+        desc: "output/Qwen_Image_2.1/ · output/lcim-*", warn: true },
+    journal: { name: "Nhật ký chạy, Suy luận VLM & Công thức Prompt", nameEn: "Run journal, VLM reasoning & prompt recipes",
+        desc: "data/run-journal.jsonl (+ trace RAM)" },
+    reports_logs: { name: "Báo cáo lỗi & Nhật ký kiểm tra bảo mật", nameEn: "Error reports & security audit log",
+        desc: "data/reports.jsonl · data/audit.log · logs/*.log" },
+    library_refs: { name: "Ảnh mẫu tải từ Internet & Module tự tạo", nameEn: "Downloaded references & custom modules",
+        desc: "data/library-refs/ · module không phải built-in (giữ 6 danh mục mặc định)" },
+    caches: { name: "Cache hệ thống & Dữ liệu kiểm thử", nameEn: "System caches & test data",
+        desc: "__pycache__ · test-output/ · bản sao data/ trong source" },
+};
+const STORAGE_BROWSER_META = {
+    album_files: { name: "Hàng đợi Album & Bản sao ảnh nguồn", nameEn: "Album queue & source image copies",
+        desc: "IndexedDB: album-files" },
+    mask_drafts: { name: "Bản nháp vùng tô Mask", nameEn: "Mask paint drafts", desc: "IndexedDB: mask-drafts" },
+    app_bg: { name: "Hình nền ứng dụng & Cache xem trước", nameEn: "App background & preview cache",
+        desc: "IndexedDB hình nền · forecastCache · thumbnail RAM" },
+    session: { name: "Tab làm việc, Lịch sử job & Tùy chỉnh giao diện", nameEn: "Working tabs, job history & UI customisation",
+        desc: "sessionStorage + localStorage (giữ token đăng nhập)" },
+};
+let storageServerStats = null;
+
+function humanBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return `${Math.round(n)} B`;
+    const units = ["KB", "MB", "GB", "TB"];
+    let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < units.length - 1);
+    return `${n.toFixed(1)} ${units[i]}`;
+}
+function idbStoreStats(dbPromise, store) {
+    return dbPromise().then(db => new Promise(resolve => {
+        try {
+            const request = db.transaction(store, "readonly").objectStore(store).openCursor();
+            let count = 0, bytes = 0;
+            request.onsuccess = () => {
+                const cursor = request.result;
+                if (!cursor) { resolve({ count, bytes }); return; }
+                const value = cursor.value;
+                const size = value?.size || value?.file?.size || value?.blob?.size
+                    || (value instanceof Blob ? value.size : 0) || 0;
+                count += 1; bytes += size; cursor.continue();
+            };
+            request.onerror = () => resolve({ count, bytes });
+        } catch { resolve({ count: 0, bytes: 0 }); }
+    })).catch(() => ({ count: 0, bytes: 0 }));
+}
+function storageKeySizes() {
+    let count = 0, bytes = 0;
+    const skipSession = new Set([AUTH_SESSION_KEY]);
+    const skipLocal = new Set([AUTH_KEY]);
+    try {
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const key = sessionStorage.key(i);
+            if (skipSession.has(key)) continue;
+            count += 1; bytes += (key.length + (sessionStorage.getItem(key) || "").length) * 2;
+        }
+    } catch { }
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (skipLocal.has(key)) continue;
+            count += 1; bytes += (key.length + (localStorage.getItem(key) || "").length) * 2;
+        }
+    } catch { }
+    return { count, bytes };
+}
+async function browserStorageStats() {
+    const [album, mask, bg] = await Promise.all([
+        idbStoreStats(maskDB, ALBUM_STORE),
+        idbStoreStats(maskDB, MASK_STORE),
+        idbStoreStats(appBgDB, APP_BG_STORE),
+    ]);
+    const forecastCount = typeof forecastCache !== "undefined" ? forecastCache.size : 0;
+    const thumbCount = typeof bitmapCache !== "undefined" ? bitmapCache.size : 0;
+    return {
+        album_files: album,
+        mask_drafts: mask,
+        app_bg: { count: bg.count + forecastCount + thumbCount, bytes: bg.bytes },
+        session: storageKeySizes(),
+    };
+}
+function storageRow(kind, key, meta, stats) {
+    const row = document.createElement("div");
+    row.className = "storage-item" + (stats.bytes ? "" : " is-empty");
+    const main = document.createElement("div");
+    main.className = "storage-item-main";
+    const name = document.createElement("strong");
+    name.className = "storage-item-name";
+    name.textContent = text(meta.name, meta.nameEn || meta.name);
+    if (meta.warn) { const flag = document.createElement("span"); flag.className = "storage-warn"; flag.textContent = " · ⚠"; name.append(flag); }
+    const desc = document.createElement("span");
+    desc.className = "storage-item-desc";
+    desc.textContent = meta.desc;
+    const count = document.createElement("span");
+    count.className = "storage-item-count";
+    count.textContent = text(`${stats.count} mục`, `${stats.count} item(s)`);
+    main.append(name, desc, count);
+    const size = document.createElement("span");
+    size.className = "storage-item-size";
+    size.textContent = humanBytes(stats.bytes);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action danger storage-item-delete";
+    button.dataset.kind = kind;
+    button.dataset.target = key;
+    button.textContent = text("Xóa vĩnh viễn", "Delete permanently");
+    button.disabled = !stats.bytes && !stats.count;
+    row.append(main, size, button);
+    return row;
+}
+function renderStorageRows(diskItems, browserItems) {
+    const diskList = $("#storage-disk-list");
+    const browserList = $("#storage-browser-list");
+    if (!diskList || !browserList) return;
+    diskList.replaceChildren();
+    browserList.replaceChildren();
+    for (const key of Object.keys(STORAGE_DISK_META)) {
+        const found = (diskItems || []).find(item => item.key === key) || { count: 0, bytes: 0 };
+        diskList.append(storageRow("disk", key, STORAGE_DISK_META[key],
+            { bytes: found.bytes || 0, count: found.files ?? found.count ?? 0 }));
+    }
+    for (const key of Object.keys(STORAGE_BROWSER_META)) {
+        const found = (browserItems || {})[key] || { count: 0, bytes: 0 };
+        browserList.append(storageRow("browser", key, STORAGE_BROWSER_META[key], found));
+    }
+}
+function updateStorageTotal(diskBytes, browserBytes) {
+    const total = (diskBytes || 0) + (browserBytes || 0);
+    const label = $("#storage-total-text");
+    const fill = $("#storage-bar-fill");
+    if (label) label.textContent = humanBytes(total);
+    if (fill) fill.style.width = `${Math.min(100, (total / (2 * 1024 ** 3)) * 100).toFixed(1)}%`;
+    const summary = $("#purge-all-summary");
+    if (summary) summary.textContent = text(
+        `Toàn bộ ổ đĩa + trình duyệt · ${humanBytes(total)} · không thể hoàn tác`,
+        `Disk + browser · ${humanBytes(total)} · irreversible`);
+    return total;
+}
+async function refreshStorage() {
+    if (!$("#storage-disk-list")) return;
+    let diskBytes = 0;
+    let browser = { album_files: { count: 0, bytes: 0 }, mask_drafts: { count: 0, bytes: 0 }, app_bg: { count: 0, bytes: 0 }, session: { count: 0, bytes: 0 } };
+    try {
+        storageServerStats = await fetch("/mobile/storage/stats").then(responseJSON);
+        diskBytes = storageServerStats.total_bytes || 0;
+        browser = await browserStorageStats();
+        renderStorageRows(storageServerStats.items || [], browser);
+    } catch (error) {
+        browser = await browserStorageStats();
+        renderStorageRows([], browser);
+    }
+    const browserBytes = Object.values(browser).reduce((sum, item) => sum + (item.bytes || 0), 0);
+    updateStorageTotal(diskBytes, browserBytes);
+}
+async function deleteDiskTarget(key) {
+    const meta = STORAGE_DISK_META[key];
+    const ok = await confirmAction({
+        title: text(`Xóa vĩnh viễn: ${meta.name}?`, `Delete permanently: ${meta.nameEn || meta.name}?`),
+        body: text(`Dữ liệu của mục này (${meta.desc}) sẽ bị xóa vĩnh viễn khỏi ổ đĩa. Không thể hoàn tác.`,
+            `This item (${meta.desc}) will be permanently deleted from disk. This cannot be undone.`),
+        detail: text("Model AI, ComfyUI lõi và khóa bảo mật vẫn được giữ nguyên.", "AI models, the ComfyUI core and the security keys are kept."),
+        label: text("Xóa vĩnh viễn", "Delete permanently"), tone: "danger",
+    });
+    if (!ok) return;
+    try {
+        const result = await postMobile("storage/purge", { targets: [key], confirm: true });
+        toast(text(`Đã xóa vĩnh viễn ${humanBytes(result.freed_bytes)}.`, `Permanently deleted ${humanBytes(result.freed_bytes)}.`));
+    } catch (error) {
+        toast(text(`Không xóa được: ${error.message}`, `Delete failed: ${error.message}`));
+    }
+    refreshStorage();
+}
+async function deleteBrowserTarget(key) {
+    const meta = STORAGE_BROWSER_META[key];
+    const ok = await confirmAction({
+        title: text(`Xóa vĩnh viễn: ${meta.name}?`, `Delete permanently: ${meta.nameEn || meta.name}?`),
+        body: text(`Dữ liệu trong trình duyệt (${meta.desc}) sẽ bị xóa vĩnh viễn và không thể hoàn tác.`,
+            `Browser data (${meta.desc}) will be permanently cleared. This cannot be undone.`),
+        detail: key === "session" ? text("App sẽ tải lại về trạng thái sạch ban đầu (giữ token đăng nhập).", "The app reloads to a clean state (the login token is kept).") : "",
+        label: text("Xóa vĩnh viễn", "Delete permanently"), tone: "danger",
+    });
+    if (!ok) return;
+    let freed = 0;
+    try {
+        if (key === "album_files" || key === "mask_drafts") {
+            const db = await maskDB();
+            const store = key === "album_files" ? ALBUM_STORE : MASK_STORE;
+            const before = await idbStoreStats(maskDB, store);
+            freed = before.bytes;
+            await new Promise(resolve => { const tx = db.transaction(store, "readwrite"); tx.objectStore(store).clear(); tx.oncomplete = resolve; tx.onerror = resolve; });
+        } else if (key === "app_bg") {
+            const before = await idbStoreStats(appBgDB, APP_BG_STORE);
+            freed = before.bytes;
+            const db = await appBgDB();
+            await new Promise(resolve => { const tx = db.transaction(APP_BG_STORE, "readwrite"); tx.objectStore(APP_BG_STORE).clear(); tx.oncomplete = resolve; tx.onerror = resolve; });
+            try { forecastCache.clear(); } catch { }
+            try { bitmapCache.clear(); } catch { }
+        } else if (key === "session") {
+            const before = storageKeySizes();
+            freed = before.bytes;
+            try {
+                for (const store of [sessionStorage, localStorage]) {
+                    const keep = store === sessionStorage ? AUTH_SESSION_KEY : AUTH_KEY;
+                    const saved = store.getItem(keep);
+                    store.clear();
+                    if (saved) store.setItem(keep, saved);
+                }
+            } catch { }
+            toast(text(`Đã dọn sạch ${humanBytes(freed)}. Đang tải lại…`, `Cleared ${humanBytes(freed)}. Reloading…`));
+            setTimeout(() => location.reload(), 800);
+            return;
+        }
+    } catch (error) {
+        toast(text(`Không xóa được: ${error.message}`, `Delete failed: ${error.message}`));
+        return;
+    }
+    toast(text(`Đã xóa vĩnh viễn ${humanBytes(freed)}.`, `Permanently deleted ${humanBytes(freed)}.`));
+    refreshStorage();
+}
+async function purgeAllData() {
+    const first = await confirmAction({
+        title: text("Dọn sạch tất cả dữ liệu (Từ trước tới nay)?", "Clean all data (everything to date)?"),
+        body: text("Thao tác này xóa vĩnh viễn cả 10 mục: 6 mục trên ổ đĩa ComfyUI (ảnh tạm, ảnh kết quả, nhật ký chạy, báo cáo & audit, ảnh tham chiếu/module tự tạo, cache & dữ liệu test) và 4 mục bộ nhớ trình duyệt (album, nháp mask, hình nền & cache, tab/lịch sử/tùy chỉnh).",
+            "This permanently deletes all 10 items: the 6 on-disk ComfyUI items (temp, rendered outputs, run journal, reports & audit, downloaded references/custom modules, caches & test data) and the 4 browser items (album, mask drafts, background & cache, tabs/history/customisation)."),
+        detail: text("Model AI, ComfyUI lõi và Khóa bảo mật (auth-config / auth-token) vẫn được giữ nguyên. Không thể hoàn tác.",
+            "Your AI models, the ComfyUI core and the security keys (auth-config / auth-token) are kept. This cannot be undone."),
+        label: text("Tiếp tục", "Continue"), tone: "danger",
+    });
+    if (!first) return;
+    const second = await confirmAction({
+        title: text("Xác nhận lần cuối", "Final confirmation"),
+        body: text("Bạn chắc chắn muốn xóa vĩnh viễn toàn bộ dữ liệu từ trước tới nay? Ảnh đã render cũng sẽ mất.",
+            "Are you sure you want to permanently delete every piece of data to date? Rendered images are removed too."),
+        detail: text("Bấm “Dọn sạch tất cả” để xóa ngay.", "Press “Clean everything” to delete now."),
+        label: text("Dọn sạch tất cả", "Clean everything"), tone: "danger",
+    });
+    if (!second) return;
+    let serverFreed = 0;
+    try {
+        const result = await postMobile("storage/purge", {
+            targets: Object.keys(STORAGE_DISK_META), confirm: true,
+        });
+        serverFreed = result.freed_bytes || 0;
+    } catch (error) {
+        toast(text(`Không dọn được dữ liệu máy chủ: ${error.message}`, `Server cleanup failed: ${error.message}`));
+        return;
+    }
+    const before = storageKeySizes();
+    const browserBytes = Object.values(await browserStorageStats()).reduce((sum, item) => sum + (item.bytes || 0), 0);
+    const total = serverFreed + Math.max(browserBytes, before.bytes);
+    try {
+        const db = await maskDB();
+        for (const store of [ALBUM_STORE, MASK_STORE]) {
+            await new Promise(resolve => { const tx = db.transaction(store, "readwrite"); tx.objectStore(store).clear(); tx.oncomplete = resolve; tx.onerror = resolve; });
+        }
+        const bg = await appBgDB();
+        await new Promise(resolve => { const tx = bg.transaction(APP_BG_STORE, "readwrite"); tx.objectStore(APP_BG_STORE).clear(); tx.oncomplete = resolve; tx.onerror = resolve; });
+        try { forecastCache.clear(); } catch { }
+        try { bitmapCache.clear(); } catch { }
+        for (const store of [sessionStorage, localStorage]) {
+            const keep = store === sessionStorage ? AUTH_SESSION_KEY : AUTH_KEY;
+            const saved = store.getItem(keep);
+            store.clear();
+            if (saved) store.setItem(keep, saved);
+        }
+    } catch { }
+    toast(text(`Đã dọn sạch ${humanBytes(total)}. Đang tải lại…`, `Cleaned ${humanBytes(total)}. Reloading…`));
+    setTimeout(() => location.reload(), 1000);
+}
+function bindStorageCleanup() {
+    $("#storage-refresh")?.addEventListener("click", () => { refreshStorage(); toast(text("Đang làm mới dung lượng…", "Refreshing sizes…")); });
+    $("#storage-disk-list")?.addEventListener("click", event => {
+        const button = event.target.closest("button[data-kind='disk']");
+        if (button) deleteDiskTarget(button.dataset.target);
+    });
+    $("#storage-browser-list")?.addEventListener("click", event => {
+        const button = event.target.closest("button[data-kind='browser']");
+        if (button) deleteBrowserTarget(button.dataset.target);
+    });
+    $("#purge-all-data")?.addEventListener("click", purgeAllData);
+    // Populate once the settings dialog (or the Data panel) is shown.
+    $("#settings-open")?.addEventListener("click", () => setTimeout(refreshStorage, 60));
+    document.querySelectorAll('.settings-nav button[data-panel="data"]')
+        .forEach(node => node.addEventListener("click", () => setTimeout(refreshStorage, 40)));
+}

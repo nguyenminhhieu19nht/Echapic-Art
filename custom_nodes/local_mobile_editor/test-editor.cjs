@@ -118,6 +118,14 @@ function mockSource(fixture) {
         '    if (url.includes("/mobile/report")) return json({ report: { id: "report-1" } });',
         '    if (url.includes("/mobile/batch-control")) { const body = JSON.parse(init.body); (window.__batchControls = window.__batchControls || []).push(body); return json({ interrupted: true, dequeued: false, wiped: true, vlm_aborted: 0, temp_removed: { removed: 0 }, remaining: 0 }); }',
         '    if (url.includes("/mobile/batch-album")) { const body = JSON.parse(init.body); return json({ token: "album-test", count: body.items.length }); }',
+        '    if (url.includes("/mobile/storage/stats")) return json({ ok: true, busy: false, total_bytes: 7340032, total: "7.0 MB", total_files: 40, items: [',
+        '      { key: "temp_inputs", label: "Temp", files: 3, bytes: 1048576, size: "1.0 MB" },',
+        '      { key: "outputs", label: "Outputs", files: 5, bytes: 3145728, size: "3.0 MB" },',
+        '      { key: "journal", label: "Journal", files: 1, bytes: 524288, size: "512.0 KB" },',
+        '      { key: "reports_logs", label: "Reports", files: 2, bytes: 262144, size: "256.0 KB" },',
+        '      { key: "library_refs", label: "Refs", files: 2, bytes: 2097152, size: "2.0 MB" },',
+        '      { key: "caches", label: "Caches", files: 3, bytes: 262144, size: "256.0 KB" } ] });',
+        '    if (url.includes("/mobile/storage/purge")) { const body = JSON.parse(init.body); (window.__purges = window.__purges || []).push(body); return json({ ok: true, freed_bytes: 1048576, freed: "1.0 MB", deleted_files: 4, details: {} }); }',
         '    if (url.includes("/mobile/vlm-trace")) return json(Object.assign({}, trace, { prompt_id: new URL(url, location.href).searchParams.get("prompt_id") || "x" }));',
         '    if (url.includes("/upload/image")) return original(input, init);',
         '    if (url.includes("/prompt")) { const body = JSON.parse(init.body); window.__submissions.push(body); window.__lastPromptId = body.prompt_id;',
@@ -293,6 +301,37 @@ async function testSecurityUi() {
     await send("Page.reload");
     await waitFor("!window.__oldEditorDocument && document.readyState === 'complete' && document.querySelector('#editor')", 15000, "reload after auth reset");
     assert((await evaluate("document.querySelector('#auth-chip').hidden")) === true, "auth chip should hide after the reset");
+}
+
+async function testStorageCleanup() {
+    // The storage routes are mocked in mockSource, so this asserts the UI only
+    // and never deletes the real output/ or input/ files on the test machine.
+    await openSettingsDialog();
+    await click('.settings-nav button[data-panel="data"]');
+    await waitFor("document.querySelectorAll('#storage-disk-list .storage-item').length === 6", 8000, "six disk storage items");
+    assert((await count("#storage-browser-list .storage-item")) === 4, "four browser storage items missing");
+    await waitFor("document.querySelector('#storage-total-text').textContent.trim().length > 0", 4000, "storage total label");
+    assert((await evaluate("Boolean(document.querySelector('#purge-all-data'))")) === true, "purge-all button missing");
+    assert((await evaluate("document.querySelector('#storage-refresh') ? 1 : 0")) === 1, "storage refresh button missing");
+
+    // Delete one item: a single-target purge call goes out and the row stays.
+    await evaluate("window.__purges = []");
+    await click("#storage-disk-list .storage-item button[data-kind='disk']");
+    await waitFor("document.querySelector('#confirm-dialog').open", 4000, "single item delete confirm");
+    assert(/vĩnh viễn|permanent/i.test(await text("#confirm-title")), "delete confirm title missing");
+    await click("#confirm-ok");
+    await waitFor("(window.__purges || []).length === 1 && window.__purges[0].targets.length === 1", 5000, "single-target purge");
+
+    // Clean all: two-step confirmation, then all six disk targets in one call.
+    await evaluate("window.__purges = []");
+    await click("#purge-all-data");
+    await waitFor("document.querySelector('#confirm-dialog').open", 4000, "purge-all step 1");
+    await click("#confirm-ok");
+    await waitFor("document.querySelector('#confirm-dialog').open", 4000, "purge-all step 2");
+    await click("#confirm-ok");
+    await waitFor("(window.__purges || []).length === 1 && window.__purges[0].targets.length >= 6", 5000, "purge-all targets");
+    // purgeAllData reloads after ~1 s; let it fire so the next viewport is clean.
+    await sleep(1300);
 }
 
 async function main() {
@@ -852,6 +891,9 @@ async function main() {
             assert(overflow <= 1, `horizontal overflow at ${viewport.width}: ${overflow}`);
             const shot = await send("Page.captureScreenshot", { format: "png" });
             fs.writeFileSync(path.join(SHOT_DIR, `editor-${viewport.width}.png`), Buffer.from(shot.data, "base64"));
+
+            // Storage & permanent cleanup UI (mocked routes; safe to run).
+            if (viewport.width === 320) await testStorageCleanup();
 
             const errors = events.filter(event => event.method === "Runtime.exceptionThrown")
                 .map(event => event.params.exceptionDetails.exception?.description || event.params.exceptionDetails.text);

@@ -156,9 +156,26 @@ The forecast is a prediction, not a render. Review runs three VLM passes and is 
 | **Region** | Show mask/outpaint, brush size, cursor offset, magnetic edge, tap tolerance, outpaint ratio, default denoise |
 | **Guide** | Searchable guide and tips library |
 | **Background** | Remember running jobs, notifications, permission |
-| **Data** | Hardware tier, server/VRAM, **Security (Token Lock + Password Lock)**, privacy toggles, network audit, cleanup, purge, clear tabs, reset |
+| **Data** | Hardware tier, server/VRAM, **Security (Token Lock + Password Lock)**, privacy toggles, network audit, **storage & permanent cleanup**, clear tabs, reset |
 
 **App background** accepts PNG, JPEG, WebP or GIF (about 12 MB max). Controls: show/hide, opacity, blur, readability overlay, fit (cover/contain/stretch/tile), position (centre/top/bottom/left/right), X/Y offset, zoom/crop, scroll and Reset adjustments. The file is a Blob in IndexedDB and is never uploaded.
+
+### 8b. Storage & permanent cleanup
+
+Open **Settings → Data**. The **Storage & permanent cleanup** panel reads `GET /mobile/storage/stats` and lists each item with its live file count, real size and a **Delete permanently** button. **↻ Refresh** re-measures every item and the bar shows the total in use.
+
+| Item | Path / source |
+|---|---|
+| Temp inputs & processing masks | `input/editor-*`, `prepared-*`, `mask-*`, `sam-*`, `bgcut-*`, `control-*`, `t2i-*` · `temp/` |
+| Rendered result images | `output/Qwen_Image_2.1/` · `output/lcim-*` (flagged as permanent) |
+| Run journal, VLM reasoning & recipes | `data/run-journal.jsonl` |
+| Error reports & security audit log | `data/reports.jsonl` · `data/audit.log` · `logs/*.log` |
+| Downloaded references & custom modules | `data/library-refs/` (the six built-in categories are kept) |
+| System caches & test data | `__pycache__` · `test-output/` · source `data/` copies |
+
+Four browser items are cleared locally instead: the album queue (`album-files`), mask drafts, the app background + preview cache, and working tabs / job history / UI customisation — the login token is kept so you are not logged out.
+
+**Delete permanently** on a single item asks for a short confirmation, then updates that row to `0 B` and shows a toast with the freed size. **Clean all data (everything to date)** shows the total to be freed, opens a two-step confirmation listing all ten items, and on confirm purges the six disk targets and the four browser stores, reloads the editor to one empty tab and reports the total. **AI models, the ComfyUI core and `auth-config.json`/`auth-token.txt` are never deleted.** The server also sweeps editor temp files older than six hours and empties `temp/` at startup, and refuses a purge with **409** while a GPU job is running.
 
 ### 9. Security locks
 
@@ -322,9 +339,26 @@ Dự đoán chỉ là ước lượng, không phải render. Đánh giá chạy 
 | **Vùng chọn** | Hiện mask/outpaint, cỡ cọ, bù con trỏ, bám biên, độ nhạy, tỷ lệ, denoise |
 | **Hướng dẫn** | Tìm kiếm hướng dẫn và kho tips |
 | **Chạy ngầm** | Nhớ job, thông báo, quyền |
-| **Dữ liệu** | Phần cứng, server/VRAM, quyền riêng tư, kiểm tra mạng, dọn dẹp, xóa dữ liệu |
+| **Dữ liệu** | Phần cứng, server/VRAM, quyền riêng tư, kiểm tra mạng, **dọn dẹp dữ liệu & tối ưu dung lượng**, xóa tab, đặt lại |
 
 **Hình nền ứng dụng** nhận PNG, JPEG, WebP, GIF (tối đa khoảng 12 MB). Điều khiển: hiện/ẩn, độ mờ, làm mờ, lớp phủ, cách khớp (phủ kín/vừa khung/kéo giãn/lặp), vị trí (giữa/trên/dưới/trái/phải), cuộn. Tệp là Blob trong IndexedDB, không upload.
+
+### 8b. Dọn dẹp dữ liệu & tối ưu dung lượng
+
+Mở **Cài đặt → Dữ liệu**. Khu **Dọn dẹp dữ liệu & Tối ưu dung lượng** đọc `GET /mobile/storage/stats`, liệt kê từng mục kèm số file, dung lượng thực tế và nút **Xóa vĩnh viễn**. Nút **↻ Làm mới** đo lại mọi mục; thanh trên cùng hiện tổng dung lượng đang dùng.
+
+| Mục | Đường dẫn / nguồn |
+|---|---|
+| Ảnh tạm đầu vào & Mask xử lý | `input/editor-*`, `prepared-*`, `mask-*`, `sam-*`, `bgcut-*`, `control-*`, `t2i-*` · `temp/` |
+| Ảnh kết quả đã render | `output/Qwen_Image_2.1/` · `output/lcim-*` (có cảnh báo xóa vĩnh viễn) |
+| Nhật ký chạy, suy luận VLM & công thức | `data/run-journal.jsonl` |
+| Báo cáo lỗi & nhật ký bảo mật | `data/reports.jsonl` · `data/audit.log` · `logs/*.log` |
+| Ảnh tham chiếu & module tự tạo | `data/library-refs/` (giữ 6 danh mục mặc định) |
+| Cache hệ thống & dữ liệu kiểm thử | `__pycache__` · `test-output/` · bản sao `data/` trong source |
+
+Bốn mục bộ nhớ trình duyệt được xóa ngay trên máy: hàng đợi Album (`album-files`), nháp mask, hình nền + cache xem trước, và tab/lịch sử/tùy chỉnh giao diện — token đăng nhập được giữ lại để không bị văng phiên.
+
+**Xóa vĩnh viễn** từng mục hỏi xác nhận ngắn, xóa xong cập nhật dòng đó về `0 B` và hiện toast dung lượng đã giải phóng. **Dọn sạch tất cả dữ liệu (Từ trước tới nay)** hiện tổng dung lượng sẽ giải phóng, mở hộp xác nhận 2 bước liệt kê đủ 10 mục, rồi xóa 6 mục trên ổ đĩa + 4 kho trình duyệt, tải lại về một tab trống và báo tổng dung lượng. **Model AI, ComfyUI lõi và `auth-config.json`/`auth-token.txt` không bao giờ bị xóa.** Server còn tự dọn file tạm editor cũ hơn 6 giờ, làm sạch `temp/` khi khởi động, và trả **409** nếu GPU đang chạy khi purge.
 
 ### 9. Khóa bảo mật
 
@@ -488,9 +522,26 @@ Echapic Art 的核心服务是**本机私密图像到图像**编辑：保留原�
 | **区域** | 显示遮罩/扩图、画笔大小、光标偏移、吸附边缘、点选容差、扩图比例、默认 denoise |
 | **指南** | 可搜索指南与提示库 |
 | **后台** | 记住运行任务、通知、权限 |
-| **数据** | 硬件档位、服务器/显存、隐私开关、网络审计、清理、清除、重置 |
+| **数据** | 硬件档位、服务器/显存、隐私开关、网络审计、**存储清理与永久删除**、清除标签、重置 |
 
 **应用背景**支持 PNG、JPEG、WebP、GIF（约 12 MB 上限）。控件：显示/隐藏、透明度、模糊、可读性遮罩、适配（铺满/完整/拉伸/平铺）、位置（居中/顶部/底部/左侧/右侧）、滚动。文件是 IndexedDB 中的 Blob，从不上传。
+
+### 8b. 存储清理与永久删除
+
+打开 **设置 → 数据**。**存储清理与永久删除** 面板读取 `GET /mobile/storage/stats`，列出每项的文件数、真实大小与 **永久删除** 按钮。**↻ 刷新** 重新测量所有项，顶部进度条显示总占用。
+
+| 项目 | 路径 / 来源 |
+|---|---|
+| 临时输入与处理遮罩 | `input/editor-*`、`prepared-*`、`mask-*`、`sam-*`、`bgcut-*`、`control-*`、`t2i-*` · `temp/` |
+| 已渲染结果图 | `output/Qwen_Image_2.1/` · `output/lcim-*`（标记为永久删除） |
+| 运行日志、VLM 推理与配方 | `data/run-journal.jsonl` |
+| 错误报告与安全审计日志 | `data/reports.jsonl` · `data/audit.log` · `logs/*.log` |
+| 下载的参考图与自定义模块 | `data/library-refs/`（保留 6 个内置类别） |
+| 系统缓存与测试数据 | `__pycache__` · `test-output/` · 源码 `data/` 副本 |
+
+四个浏览器存储项在本地清除：相册队列（`album-files`）、遮罩草稿、应用背景 + 预览缓存，以及工作标签/任务历史/界面自定义 — 登录令牌会保留，不会退出登录。
+
+单项 **永久删除** 会弹出简短确认，完成后该行更新为 `0 B` 并提示释放的大小。**清除全部数据（至今为止）** 会显示将释放的总量，打开两步确认并列出全部十项，确认后清除 6 个磁盘目标与 4 个浏览器存储，重载为一个空标签并报告总量。**AI 模型、ComfyUI 核心与 `auth-config.json`/`auth-token.txt` 永不删除。** 服务器启动时还会清理超过 6 小时的编辑器临时文件并清空 `temp/`；GPU 运行时 purge 返回 **409**。
 
 ### 9. 安全锁
 

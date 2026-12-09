@@ -17,6 +17,15 @@ The **Learn from the Internet** task is **off by default** (`LCIM_WEB_SEARCH=0`)
 - The library store (`data/knowledge-library.json`) and reference images (`data/library-refs/`) are local only and never uploaded.
 - The other library routes (list, module/group save/delete, and the VLM `autoselect`/`distill`) are classified as read/heavy for rate-limiting and require the same auth layer as the rest of `/mobile/*`.
 
+## Storage cleanup endpoints (v1.0.7)
+
+The **Settings → Data → Storage & permanent cleanup** panel is backed by two routes:
+
+- `GET /mobile/storage/stats` (read group) returns the live file count and bytes of each disk item.
+- `POST /mobile/storage/purge` (heavy group) permanently deletes the selected targets. It returns **409** while a GPU job is running, and it never touches AI models, the ComfyUI core, or `data/auth-config.json` / `data/auth-token.txt`.
+
+**Path locking:** every disk path these routes read or delete is passed through `Path.resolve()` and must stay inside `REPO_ROOT` or `COMFY_ROOT`; a target that escapes those roots (via `..`, an absolute path or a symlink) is rejected. The routes reuse the same auth layer as the rest of `/mobile/*`, so a remote client still needs a token or an unlocked password session.
+
 ## Access control in v1.0.7
 
 Echapic Art adds an application-level authentication and hardening layer in front of the editor (`/mobile/*`, `/editor`) and the ComfyUI routes the editor uses. **It does not replace network security**: keep the server on loopback and use Tailscale ACLs and device approval as described below.
@@ -69,6 +78,15 @@ Tác vụ **Học từ Internet** **mặc định TẮT** (`LCIM_WEB_SEARCH=0`) 
 - Kho thư viện (`data/knowledge-library.json`) và ảnh tham chiếu (`data/library-refs/`) chỉ nằm cục bộ và không bao giờ được tải lên.
 - Các route thư viện khác (liệt kê, lưu/xóa module/nhóm, và `autoselect`/`distill` của VLM) được phân loại read/heavy để giới hạn tần suất và yêu cầu cùng lớp xác thực như phần còn lại của `/mobile/*`.
 
+## Route dọn dẹp dữ liệu (v1.0.7)
+
+Khu **Cài đặt → Dữ liệu → Dọn dẹp dữ liệu & Tối ưu dung lượng** dùng hai route:
+
+- `GET /mobile/storage/stats` (nhóm read) trả số file và dung lượng thực tế của từng mục trên ổ đĩa.
+- `POST /mobile/storage/purge` (nhóm heavy) xóa vĩnh viễn các mục được chọn. Route trả **409** khi GPU đang chạy, và không bao giờ đụng tới model AI, ComfyUI lõi, hay `data/auth-config.json` / `data/auth-token.txt`.
+
+**Khóa đường dẫn:** mọi đường dẫn đĩa mà hai route này đọc hoặc xóa đều đi qua `Path.resolve()` và phải nằm trong `REPO_ROOT` hoặc `COMFY_ROOT`; mục nào vượt ra ngoài hai gốc đó (qua `..`, đường dẫn tuyệt đối hay symlink) đều bị từ chối. Route dùng chung lớp xác thực với phần còn lại của `/mobile/*`, nên client từ xa vẫn cần token hoặc phiên password đã mở khóa.
+
 ## Kiểm soát truy cập trong v1.0.7
 
 Echapic Art thêm một lớp xác thực và gia cố ở tầng ứng dụng phía trước trình chỉnh sửa (`/mobile/*`, `/editor`) và các route ComfyUI mà trình chỉnh sửa dùng. **Lớp này không thay thế bảo mật mạng**: vẫn giữ server trên loopback và dùng ACL + phê duyệt thiết bị của Tailscale như mô tả bên dưới.
@@ -120,6 +138,15 @@ Echapic Art thêm một lớp xác thực và gia cố ở tầng ứng dụng p
 - `POST /mobile/library/web-search` 只访问白名单主机（DuckDuckGo、Wikimedia Commons）；每个返回的图片 URL 在下载前都会对照私有/回环/链路本地/保留 IP 阻断列表检查，然后校验 MIME 类型与大小上限。这可阻止对内网服务的 SSRF。
 - 资源库存储（`data/knowledge-library.json`）与参考图（`data/library-refs/`）仅保存在本机，绝不上传。
 - 其他资源库路由（列表、模块/组保存删除，以及 VLM 的 `autoselect`/`distill`）被归类为 read/heavy 以便限流，并要求与 `/mobile/*` 其余部分相同的认证层。
+
+## 存储清理路由 (v1.0.7)
+
+**设置 → 数据 → 存储清理与永久删除** 面板由两个路由支撑：
+
+- `GET /mobile/storage/stats`（read 组）返回每个磁盘项的实时文件数与字节大小。
+- `POST /mobile/storage/purge`（heavy 组）永久删除所选目标。GPU 正在运行时返回 **409**，且绝不触碰 AI 模型、ComfyUI 核心或 `data/auth-config.json` / `data/auth-token.txt`。
+
+**路径锁定：** 这两个路由读取或删除的每个磁盘路径都经过 `Path.resolve()`，且必须位于 `REPO_ROOT` 或 `COMFY_ROOT` 内；越过这两个根（通过 `..`、绝对路径或符号链接）的目标一律拒绝。这些路由与其余 `/mobile/*` 共用同一认证层，远程客户端仍需令牌或已解锁的密码会话。
 
 ## v1.0.7 的访问控制
 

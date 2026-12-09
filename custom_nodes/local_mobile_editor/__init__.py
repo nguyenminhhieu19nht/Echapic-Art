@@ -2612,6 +2612,17 @@ try:  # Prompt & knowledge module library + opt-in web reference harvester.
 except Exception as _knowledge_error:  # pragma: no cover
     logging.warning("LCIM knowledge library unavailable: %s", _knowledge_error)
 
+try:  # Storage inventory & permanent cleanup (reuses the journal/report stores).
+    from . import storage as _lcim_storage
+
+    def _lcim_reset_ram():
+        with _traces_lock:
+            _traces.clear()
+
+    _lcim_storage.install(journal=_JOURNAL, reports=_REPORTS, reset_ram=_lcim_reset_ram)
+except Exception as _storage_error:  # pragma: no cover
+    logging.warning("LCIM storage inventory unavailable: %s", _storage_error)
+
 try:  # Auth guard goes first in the chain; must be registered before app start.
     security.install()
 except Exception as _security_error:  # pragma: no cover

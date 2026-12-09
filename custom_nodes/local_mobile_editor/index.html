@@ -803,16 +803,33 @@
             <p class="settings-hint" id="network-summary"></p>
             <ul id="network-log" class="network-log"></ul>
           </div>
+          <div class="settings-group" id="storage-group">
+            <div class="settings-group-title">
+              <h3 data-en="Storage &amp; permanent cleanup">Dọn dẹp dữ liệu &amp; Tối ưu dung lượng</h3>
+              <button id="storage-refresh" class="action subtle storage-refresh" type="button" title="Refresh sizes" aria-label="Refresh storage sizes" data-en="↻ Refresh">↻ Làm mới</button>
+            </div>
+            <p class="settings-hint" data-en="Each item is measured live on disk or in this browser. Deleting is permanent and cannot be undone. Your AI models, the ComfyUI core and the security keys (auth-config / auth-token) are never touched.">Mỗi mục được đo thực tế trên ổ đĩa hoặc trong trình duyệt này. Xóa là vĩnh viễn, không thể hoàn tác. Model AI, ComfyUI lõi và khóa bảo mật (auth-config / auth-token) không bao giờ bị đụng tới.</p>
+            <div class="storage-total">
+              <div class="storage-total-head"><span data-en="Total in use">Tổng dung lượng đang dùng</span><strong id="storage-total-text">…</strong></div>
+              <div class="storage-bar" aria-hidden="true"><span id="storage-bar-fill"></span></div>
+            </div>
+            <h4 class="storage-subtitle" data-en="Disk data — ComfyUI server">Dữ liệu trên ổ đĩa ComfyUI</h4>
+            <div id="storage-disk-list" class="storage-list"></div>
+            <h4 class="storage-subtitle" data-en="Local browser storage — laptop / phone">Bộ nhớ cục bộ trên trình duyệt (Laptop/Điện thoại)</h4>
+            <div id="storage-browser-list" class="storage-list"></div>
+            <button id="purge-all-data" class="action danger storage-purge-all" type="button">
+              <span class="purge-all-strong" data-en="Clean all data (everything to date)">Dọn sạch tất cả dữ liệu (Từ trước tới nay)</span>
+              <small id="purge-all-summary" data-en="Everything on disk and in this browser · irreversible">Toàn bộ ổ đĩa và trình duyệt · không thể hoàn tác</small>
+            </button>
+          </div>
           <div class="settings-group">
-            <h3 data-en="Stored data">Dữ liệu đã lưu</h3>
-            <button id="cleanup-temp" class="action" type="button" data-en="Clean old temp files on the server">Dọn file tạm cũ trên máy chủ</button>
-            <button id="purge-data" class="action danger" type="button" data-en="Delete all history and temporary data">Xóa toàn bộ lịch sử và dữ liệu tạm</button>
+            <h3 data-en="Workspace">Không gian làm việc</h3>
             <button id="clear-workspaces" class="action" type="button" data-en="Clear tabs">Xóa các tab đã lưu</button>
             <button id="reset-settings" class="action danger" type="button" data-en="Reset settings">Đặt lại cài đặt</button>
           </div>
         </section>
       </div>
-      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.6.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.6.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
+      <footer class="settings-foot"><span data-en="Only this browser stores these settings. Echapic Art v1.0.7.">Các cài đặt này chỉ lưu trên trình duyệt hiện tại. Echapic Art v1.0.7.</span><button id="settings-done" class="run" type="button" data-en="Done">Xong</button></footer>
     </div>
   </dialog>
 

@@ -105,6 +105,7 @@ HEAVY_PATHS = {
     "/mobile/vram/release",
     "/mobile/privacy/purge",
     "/mobile/maintenance/cleanup",
+    "/mobile/storage/purge",
     "/mobile/batch-zip",
     "/mobile/library/web-search",
     "/mobile/library/distill",
