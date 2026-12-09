@@ -53,18 +53,26 @@
         <p id="t2i-inline-status" class="field-hint" role="status"></p>
       </section>
       <section class="section" id="source-section">
-        <div class="section-head"><span class="number">01</span><h1 data-en="Source images">Ảnh gốc</h1><button class="info-button" type="button" data-info="source" aria-label="Giải thích ảnh gốc">i</button><span id="image-count" class="count">0 ảnh</span></div>
+        <div class="section-head"><span class="number">01</span><h1 data-en="Source images">Ảnh gốc</h1><button class="info-button" type="button" data-info="source" aria-label="Giải thích ảnh gốc">i</button><button type="button" id="clear-sources" class="clear-sources" data-en="Clear all" hidden>Xóa tất cả</button><span id="image-count" class="count">0 ảnh</span></div>
         <div id="image-list" class="image-list" aria-label="Ảnh đầu vào"></div>
         <div id="album-panel" class="album-panel" hidden aria-label="Album ảnh">
+          <div class="album-mode-row">
+            <span class="album-mode-label" data-en="Run mode">Chế độ chạy</span>
+            <div class="segmented" id="batch-mode" role="group" aria-label="Chế độ chạy lượt">
+              <button type="button" data-mode="classic" aria-pressed="false" data-en="Classic">Tuần tự</button>
+              <button type="button" data-mode="album" aria-pressed="true" data-en="Album">Album</button>
+            </div>
+          </div>
           <div class="album-controls">
             <label class="select-row compact" for="batch-strategy"><span data-en="Strategy">Chiến lược</span><select id="batch-strategy">
               <option value="sliding" data-en="Sliding">Cuốn chiếu</option>
               <option value="wave" data-en="Wave">Từng đợt</option>
             </select></label>
             <label class="select-row compact" for="batch-window"><span data-en="Window">Cửa sổ</span><select id="batch-window">
-              <option value="4">4</option><option value="8">8</option><option value="16" selected>16</option>
+              <option value="1">1</option><option value="2" selected>2</option><option value="4">4</option><option value="8">8</option><option value="16">16</option>
             </select></label>
           </div>
+          <div id="album-explainer" class="album-explainer" aria-live="polite"></div>
           <p id="album-progress" class="field-hint" role="status">0/0 xong · đang trong cửa sổ: 0/16</p>
           <p id="album-gate-warning" class="field-hint gate-warning" hidden></p>
           <p id="reload-warn" class="field-hint" hidden></p>
@@ -154,7 +162,7 @@
       </section>
 
       <section class="section" id="request-section">
-        <div class="section-head"><span class="number">03</span><h2 data-en="Edit request">Yêu cầu chỉnh sửa</h2><button class="info-button" type="button" data-info="prompt" aria-label="Giải thích prompt">i</button></div>
+        <div class="section-head"><span class="number">03</span><h2 data-en="Edit request">Yêu cầu chỉnh sửa</h2><button class="info-button" type="button" data-info="prompt" aria-label="Giải thích prompt">i</button><button type="button" id="library-open" class="action library-open" aria-haspopup="dialog" aria-controls="library-dialog" data-en="Library">Kho thư viện</button><details id="active-modules" class="active-modules" hidden><summary data-en="Active modules">Module đang dùng</summary><div id="active-module-list" class="active-module-list"></div></details></div>
         <section class="forecast-card" id="forecast-card" data-state="idle" aria-live="polite" aria-label="Dự đoán kết quả trước khi chạy">
           <header class="forecast-head">
             <span class="forecast-mark" aria-hidden="true">✦</span>
@@ -208,7 +216,7 @@
         <button type="submit" id="run" class="run">Chạy chỉnh sửa</button>
         <button type="button" id="stop-run" class="stop-run" hidden data-en="Stop">Dừng</button>
         <button type="button" id="skip-run" class="stop-run skip-run" hidden data-en="⏭ Skip this image">⏭ Bỏ qua ảnh này</button>
-        <button type="button" id="hard-stop" class="stop-run hard-stop" hidden data-en="⏹ HARD STOP">⏹ DỪNG TẤT CẢ</button>
+        <button type="button" id="hard-stop" class="stop-run hard-stop" hidden data-en="HARD STOP">DỪNG TẤT CẢ</button>
         <button type="button" id="progress-toggle" class="action" aria-controls="progress-details" hidden>Tiến độ</button>
         <div id="progress-details">
         <div class="submit-meta">
@@ -230,17 +238,26 @@
         <div class="result-empty" id="result-empty" data-en="Edited images will appear here.">Ảnh sau chỉnh sửa sẽ xuất hiện ở đây.</div>
         <div id="result-list" class="result-list" hidden></div>
         <div id="result-view" hidden>
-          <div class="compare" role="group" aria-label="Xem ảnh trước và sau">
-            <button type="button" class="active" data-view="after" aria-pressed="true" data-en="After">Sau</button>
-            <button type="button" data-view="before" aria-pressed="false" data-en="Before">Trước</button>
-            <button type="button" id="split-toggle" aria-pressed="false" data-en="Split">Chia đôi</button>
+          <div class="compare-bar">
+            <div class="compare" role="group" aria-label="Xem ảnh trước và sau">
+              <button type="button" class="active" data-view="after" aria-pressed="true" data-en="After">Sau</button>
+              <button type="button" data-view="before" aria-pressed="false" data-en="Before">Trước</button>
+            </div>
+            <button type="button" id="split-toggle" class="split-toggle-compact" aria-pressed="false" data-en="Split">Chia đôi</button>
+            <div class="zoom-controls" role="group" aria-label="Phóng to thu nhỏ ảnh kết quả">
+              <button type="button" id="result-zoom-out" class="zoom-btn" aria-label="Thu nhỏ">−</button>
+              <button type="button" id="result-zoom-in" class="zoom-btn" aria-label="Phóng to">+</button>
+              <button type="button" id="result-zoom-reset" class="zoom-btn" aria-label="Đặt lại">⤢</button>
+            </div>
           </div>
           <div class="result-frame" id="result-frame">
-            <img id="result-image" alt="Ảnh đã chỉnh sửa" data-alt-en="Edited image">
-            <div id="split-view" class="split-view" hidden>
-              <img id="split-before" alt="">
-              <div class="split-line" aria-hidden="true"></div>
-              <input id="split-range" type="range" min="0" max="100" step="1" value="50" aria-label="Kéo để so sánh trước và sau">
+            <div id="result-canvas" class="result-canvas">
+              <img id="result-image" alt="Ảnh đã chỉnh sửa" data-alt-en="Edited image">
+              <div id="split-view" class="split-view" hidden>
+                <img id="split-before" alt="">
+                <div class="split-line" aria-hidden="true"></div>
+                <input id="split-range" type="range" min="0" max="100" step="1" value="50" aria-label="Kéo để so sánh trước và sau">
+              </div>
             </div>
           </div>
           <div class="quality-actions"><button type="button" class="action report-square" id="report-open" aria-label="Báo cáo ảnh lỗi" title="Báo cáo ảnh lỗi">⚑</button><button type="button" class="action" id="quality-review" data-en="Check quality">Đánh giá ảnh</button><button type="button" class="action" id="recipes-open" data-en="Prompt recipes">Kho công thức</button></div>
@@ -256,6 +273,7 @@
           </div>
           <button id="download-album" class="download download-all" type="button" data-en="Download current batch (ZIP)" hidden>Tải đợt hiện tại (ZIP)</button>
           <button id="download-all" class="download download-all" type="button" data-en="Download all images" hidden>Tải tất cả ảnh về</button>
+          <button id="download-all-photos" class="download download-all" type="button" data-en="Download all to Photos (no ZIP)" hidden>Tải tất cả về Ảnh (Không nén ZIP)</button>
         </div>
       </div>
     </aside>
@@ -350,6 +368,10 @@
         <div class="sheet-group">
           <div class="sheet-group-head"><h3 data-en="Locks">Khóa</h3><button class="info-button" type="button" data-info="locks" aria-label="Giải thích khóa cấu trúc">i</button></div>
           <label class="switch-row"><input id="structure-lock" type="checkbox"><span><strong data-en="Lock structure">Khóa cấu trúc</strong><small data-en="Keep the subject pose, silhouette and layout; repaint texture only.">Giữ dáng, bố cục và đường nét chủ thể; chỉ đổi bề mặt.</small></span></label>
+          <label class="switch-row"><input id="line-guide" type="checkbox"><span><strong data-en="Draw line / structural edges">Vẽ Line / Khóa nét cấu trúc</strong><small data-en="VLM plans a structural line blueprint first and a Canny edge reference locks anatomy and garment contours.">VLM mô tả đường nét cấu trúc trước, ảnh Canny giữ đường viền giải phẫu và trang phục.</small></span></label>
+          <label class="switch-row"><input id="light-lock" type="checkbox" checked><span><strong data-en="Dark lighting lock">Khóa ánh sáng tối</strong><small data-en="Auto-detects a low-key/dark scene and forbids brightening it or turning it into daylight.">Tự nhận diện cảnh tối low-key và cấm làm sáng hoặc biến thành ban ngày.</small></span></label>
+          <label class="switch-row"><input id="skin-lock" type="checkbox" checked><span><strong data-en="Original skin tone lock">Khóa màu da gốc</strong><small data-en="Samples the source skin in CIELAB and forbids pink/yellow/tan shift.">Lấy mẫu da gốc theo CIELAB và cấm lệch hồng/vàng/rám.</small></span></label>
+          <label class="switch-row"><input id="garment-lock" type="checkbox" checked><span><strong data-en="Keep garments & hosiery">Giữ trang phục &amp; vớ/tất</strong><small data-en="Preserve stockings and every garment or accessory the user did not ask to change.">Giữ vớ/tất và mọi trang phục/phụ kiện người dùng không yêu cầu sửa.</small></span></label>
           <label class="switch-row"><input id="subject-lock" type="checkbox"><span><strong data-en="Keep subject identity">Giữ đồng nhất chủ thể</strong><small data-en="Preserve faces, product labels and logos.">Giữ khuôn mặt, nhãn chai và logo không biến dạng.</small></span></label>
           <label class="switch-row"><input id="vlm-strength" type="checkbox"><span><strong data-en="Let VLM choose strength">Để VLM chọn mức độ</strong><small data-en="Apply the strength suggested by the debate.">Dùng mức thay đổi do VLM đề xuất.</small></span></label>
         </div>
@@ -444,8 +466,9 @@
         </details>
         <div id="vlm-empty" class="vlm-empty">
           <span class="vlm-empty-mark" aria-hidden="true">◌</span>
-          <strong data-en="No reasoning yet">Chưa có suy luận</strong>
-          <span data-en="Run an edit to see the analyst, planner and critic work through the image.">Chạy một lượt chỉnh sửa để xem analyst, planner và critic cùng phân tích ảnh.</span>
+          <strong id="vlm-empty-title" data-en="No reasoning yet">Chưa có suy luận</strong>
+          <span id="vlm-empty-note" data-en="Run an edit to see the analyst, planner and critic work through the image.">Chạy một lượt chỉnh sửa để xem analyst, planner và critic cùng phân tích ảnh.</span>
+          <button id="vlm-analyze-now" class="action" type="button" hidden data-en="Analyze VLM now">Phân tích VLM ngay</button>
         </div>
         <div id="vlm-roles" class="vlm-roles" hidden></div>
         <section id="vlm-final" class="vlm-final" hidden>
@@ -656,8 +679,9 @@
           </div>
           <div class="settings-group">
             <h3 data-en="Album batch">Lô album</h3>
-            <label class="select-row" for="set-batch-strategy"><span data-en="Strategy">Chiến lược</span><select id="set-batch-strategy"><option value="sliding">Cuốn chiếu</option><option value="wave">Từng đợt</option></select></label>
-            <label class="select-row" for="set-batch-window"><span data-en="Window">Cửa sổ</span><select id="set-batch-window"><option value="4">4</option><option value="8">8</option><option value="16">16</option></select></label>
+            <label class="select-row" for="set-batch-mode"><span data-en="Run mode">Chế độ chạy</span><select id="set-batch-mode"><option value="classic" data-en="Classic (sequential 1)">Tuần tự (1 ảnh)</option><option value="album" data-en="Album window">Cửa sổ Album</option></select></label>
+            <label class="select-row" for="set-batch-strategy"><span data-en="Strategy">Chiến lược</span><select id="set-batch-strategy"><option value="sliding" data-en="Sliding">Cuốn chiếu</option><option value="wave" data-en="Wave">Từng đợt</option></select></label>
+            <label class="select-row" for="set-batch-window"><span data-en="Window">Cửa sổ</span><select id="set-batch-window"><option value="1">1</option><option value="2" selected>2</option><option value="4">4</option><option value="8">8</option><option value="16">16</option></select></label>
             <label class="select-row" for="set-batch-pace"><span data-en="Remote pacing">Nhịp truy cập từ xa</span><select id="set-batch-pace"><option value="auto" data-en="Auto (remote only)">Tự động (chỉ khi truy cập từ xa)</option><option value="on" data-en="Always on">Luôn bật</option><option value="off" data-en="Always off">Luôn tắt</option></select></label>
             <p class="settings-hint" data-en="Sliding keeps the window full; Wave runs a block then the next. Pacing matches the server rate limits on remote access.">Cuốn chiếu giữ cửa sổ luôn đầy; Từng đợt chạy một khối rồi sang khối kế. Nhịp khớp giới hạn tốc độ của server khi truy cập từ xa.</p>
           </div>
@@ -707,6 +731,8 @@
             <label class="switch-row"><input id="set-offset" type="checkbox"><span><strong data-en="Offset cursor">Bù con trỏ</strong><small data-en="Draw about 34 px above the finger.">Nét vẽ lệch lên trên đầu ngón tay khoảng 34 px.</small></span></label>
             <label class="switch-row"><input id="set-mask-snap" type="checkbox"><span><strong data-en="Magnetic brush by default">Mặc định cọ bám mép</strong><small data-en="New strokes snap to nearby object edges; can be toggled in the Tools sheet.">Nét mới tự hút về biên vật thể gần nhất; có thể tắt trong sheet Công cụ.</small></span></label>
             <label class="range-row settings-range" for="set-tolerance"><span data-en="Tap-select tolerance">Độ nhạy chạm chọn</span><input id="set-tolerance" type="range" min="8" max="80" step="2"><input id="set-tolerance-number" class="range-number" type="number" min="8" max="80" step="2" inputmode="numeric" aria-label="Nhập độ nhạy chạm chọn"><span class="unit">%</span></label>
+            <label class="range-row settings-range" for="set-feather"><span data-en="Mask feather">Độ mềm viền mask</span><input id="set-feather" type="range" min="0" max="40" step="1"><input id="set-feather-number" class="range-number" type="number" min="0" max="40" step="1" inputmode="numeric" aria-label="Nhập độ mềm viền mask"><span class="unit">px</span></label>
+            <p class="settings-hint" data-en="A 12–20 px soft edge blends the redrawn area into the skin and background; the value scales with image size.">Viền mềm 12–20 px giúp vùng vẽ lại hòa vào da và nền; giá trị tự co giãn theo kích thước ảnh.</p>
             <p class="settings-hint" data-en="Tap select grows a local colour region. A SAM node is not installed, so this keeps the same one-tap idea without extra models.">Chạm chọn sẽ lan vùng màu tương tự. Node SAM chưa được cài nên cách này giữ ý tưởng một chạm mà không cần thêm model.</p>
           </div>
           <div class="settings-group">
@@ -944,6 +970,89 @@
         <button id="multi-paste-source" class="run" type="button" data-en="Paste as source">Dán làm ảnh gốc</button>
         <button id="multi-paste-group" class="action" type="button" data-en="Add to reference group">Thêm vào ảnh nhóm</button>
       </footer>
+    </div>
+  </dialog>
+
+  <dialog id="library-dialog" class="sheet-dialog library-dialog" aria-labelledby="library-title">
+    <div class="sheet wide">
+      <header class="sheet-head"><button class="sheet-close" id="library-close" type="button" aria-label="Đóng" title="Đóng" data-label-en="Close">×</button><div class="sheet-heading"><div><h2 id="library-title" data-en="Prompt & knowledge library">Kho thư viện Module Prompt &amp; Tri thức</h2><p data-en="Reusable prompt modules and groups. Toggle modules to import them into this run.">Module prompt và nhóm tái dùng. Bật module để nhập vào lượt chạy này.</p></div></div></header>
+      <div class="sheet-body">
+        <div class="library-toolbar">
+          <button id="library-autoselect" class="action" type="button" data-en="AI picks modules">AI tự chọn module</button>
+          <button id="library-new-module" class="action" type="button" data-en="New module">Tạo module</button>
+          <button id="library-new-group" class="action" type="button" data-en="New group">Tạo nhóm</button>
+          <button id="library-harvest" class="action" type="button" data-en="Learn from the Internet" disabled title="Chỉ bật trong dialog riêng">Học từ Internet</button>
+        </div>
+        <p id="library-status" class="field-hint" role="status"></p>
+        <div id="library-groups" class="library-groups" aria-live="polite"></div>
+        <div id="library-categories" class="library-categories" aria-live="polite"></div>
+      </div>
+      <footer class="sheet-foot"><button id="library-done" class="run" type="button" data-en="Done">Xong</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="module-dialog" class="sheet-dialog" aria-labelledby="module-title">
+    <div class="sheet wide">
+      <header class="sheet-head"><button class="sheet-close" id="module-close" type="button" aria-label="Đóng" title="Đóng" data-label-en="Close">×</button><div class="sheet-heading"><div><h2 id="module-title" data-en="Module editor">Sửa module</h2></div></div></header>
+      <div class="sheet-body">
+        <label class="field-label" for="module-name" data-en="Name">Tên</label>
+        <input id="module-name" class="input" type="text" maxlength="120">
+        <label class="field-label" for="module-category" data-en="Category">Danh mục</label>
+        <select id="module-category" class="input"></select>
+        <label class="field-label" for="module-visual" data-en="Visual spec (structure / line logic)">Mô tả cấu trúc / đường nét</label>
+        <textarea id="module-visual" rows="3"></textarea>
+        <label class="field-label" for="module-positive" data-en="Positive rules (one per line)">Quy tắc cần (mỗi dòng một ý)</label>
+        <textarea id="module-positive" rows="4"></textarea>
+        <label class="field-label" for="module-negative" data-en="Negative rules (one per line)">Quy tắc tránh (mỗi dòng một ý)</label>
+        <textarea id="module-negative" rows="3"></textarea>
+        <label class="field-label" data-en="Variables (name = default, one per line)">Biến (tên = mặc định, mỗi dòng một biến)</label>
+        <textarea id="module-variables" rows="2" placeholder="skin_tone = original"></textarea>
+        <div class="module-actions">
+          <button id="module-duplicate" class="action" type="button" data-en="Duplicate">Nhân bản</button>
+          <button id="module-delete" class="action danger" type="button" data-en="Delete">Xóa</button>
+          <button id="module-save" class="run" type="button" data-en="Save">Lưu</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="group-dialog" class="sheet-dialog" aria-labelledby="group-title">
+    <div class="sheet">
+      <header class="sheet-head"><button class="sheet-close" id="group-close" type="button" aria-label="Đóng" title="Đóng" data-label-en="Close">×</button><div class="sheet-heading"><div><h2 id="group-title" data-en="Module group">Nhóm module</h2></div></div></header>
+      <div class="sheet-body">
+        <label class="field-label" for="group-name" data-en="Group name">Tên nhóm</label>
+        <input id="group-name" class="input" type="text" maxlength="120">
+        <p class="field-hint" data-en="Choose the modules this group applies together.">Chọn các module mà nhóm này áp dụng cùng lúc.</p>
+        <div id="group-module-list" class="group-module-list"></div>
+        <div class="module-actions">
+          <button id="group-delete" class="action danger" type="button" data-en="Delete group">Xóa nhóm</button>
+          <button id="group-save" class="run" type="button" data-en="Save group">Lưu nhóm</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="harvest-dialog" class="sheet-dialog harvest-dialog" aria-labelledby="harvest-title">
+    <div class="sheet wide">
+      <header class="sheet-head"><button class="sheet-close" id="harvest-close" type="button" aria-label="Đóng" title="Đóng" data-label-en="Close">×</button><div class="sheet-heading"><div><h2 id="harvest-title" data-en="Web reference harvester">Kho thư viện &amp; Học từ Internet</h2><p data-en="An isolated, opt-in task. It never touches the image-editing flow.">Tác vụ độc lập, tùy chọn. Không đụng tới luồng chỉnh sửa ảnh.</p></div></div></header>
+      <div class="sheet-body">
+        <div id="harvest-permission" class="harvest-permission">
+          <p class="field-hint" data-en="This task searches the internet for reference images. It is off until you agree, and every request is checked against a private-network blocklist.">Tác vụ này tìm ảnh tham chiếu trên internet. Mặc định tắt cho tới khi bạn đồng ý; mọi yêu cầu đều bị chặn địa chỉ mạng nội bộ.</p>
+          <label class="switch-row"><input id="harvest-enable" type="checkbox"><span><strong data-en="Allow web search">Cho phép tìm kiếm mạng</strong></span></label>
+        </div>
+        <div id="harvest-flow" hidden>
+          <div class="harvest-search">
+            <input id="harvest-query" class="input" type="text" placeholder="ví dụ: anatomical figure drawing study" data-placeholder-en="e.g. anatomical figure drawing study">
+            <button id="harvest-search" class="run" type="button" data-en="Search 4–12 images">Tìm 4–12 ảnh</button>
+          </div>
+          <p id="harvest-status" class="field-hint" role="status"></p>
+          <div id="harvest-grid" class="harvest-grid" aria-live="polite"></div>
+          <div class="harvest-actions">
+            <button id="harvest-vlm-pick" class="action" type="button" data-en="Let VLM pick the best">Nhờ VLM chọn ảnh chuẩn nhất</button>
+            <button id="harvest-distill" class="run" type="button" data-en="Distill into a module" disabled>Chưng cất thành module</button>
+          </div>
+        </div>
+      </div>
     </div>
   </dialog>
 </body>

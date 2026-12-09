@@ -399,11 +399,17 @@ async function main() {
         const hiddenProgress = await evaluate(`({
           stop: document.querySelector('#stop-run').hidden,
           details: document.querySelector('#progress-details').hidden,
+          runHidden: document.querySelector('#run').hidden,
+          hard: document.querySelector('#hard-stop').hidden,
+          skip: document.querySelector('#skip-run').hidden,
           run: document.querySelector('#run').textContent })`);
         assert(hiddenProgress.stop && hiddenProgress.details, `progress toggle did not hide stop/status: ${JSON.stringify(hiddenProgress)}`);
+        assert(hiddenProgress.runHidden, `progress toggle did not hide the run button: ${JSON.stringify(hiddenProgress)}`);
+        assert(hiddenProgress.hard && hiddenProgress.skip, `progress toggle did not hide album cancel buttons: ${JSON.stringify(hiddenProgress)}`);
         assert(!/Processing/.test(hiddenProgress.run), `run label still says processing: ${hiddenProgress.run}`);
         await click("#progress-toggle");
         assert(!(await evaluate("document.querySelector('#stop-run').hidden")), "stop button did not come back");
+        assert((await evaluate("document.querySelector('#run').hidden")) === false, "run button did not come back");
 
         await evaluate("window.__traceOff = true");
         await waitFor("!document.querySelector('#vlm-open-result').hidden");
@@ -417,6 +423,7 @@ async function main() {
         assert(requestBox.inBody && !requestBox.hidden, `original request is not inside the reasoning scroll: ${JSON.stringify(requestBox)}`);
         assert(requestBox.open === false, "original request should start collapsed");
         assert(requestBox.text.includes("Doi mau ao"), `original request text missing: ${requestBox.text}`);
+        assert((await evaluate("Boolean(document.querySelector('#vlm-analyze-now'))")) === true, "analyze-vlm-now button missing");
         await evaluate("(() => { const d = document.querySelectorAll('#vlm-roles .vlm-role')[1].querySelector('details.vlm-detail'); d.open = true; })()");
         await sleep(2800);
         const detail = await evaluate(`(() => {

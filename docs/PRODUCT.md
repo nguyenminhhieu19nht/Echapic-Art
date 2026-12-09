@@ -1,8 +1,10 @@
 # Echapic Art — Product Guide
 
-**Version 1.0.6 · 2026-12-08**
+**Version 1.0.7 · 2026-12-09**
 
 This is the detailed product document. For a quick scan, start with [`../README.md`](../README.md). For installation, see [`SETUP.md`](SETUP.md); for the feature/settings reference, [`FEATURES.md`](FEATURES.md); for screenshots, [`UI.md`](UI.md).
+
+**v1.0.7 highlights.** A stable album queue (serialized, retrying uploads; independent Blob copies), a Classic-vs-Album run mode whose window defaults to 2 for 6 GB VRAM, a **Clear all** source button, dark-lighting / skin-tone / garment locks, a structural line-blueprint lock (Canny reference, not ControlNet), boundary-ring mask colour harmony, a **prompt & knowledge module library** with groups and six built-in categories, an **opt-in web reference distiller** (off by default, SSRF-blocked), and UI/UX fixes (hide-all when progress is hidden, no hard-stop icon, VLM reasoning reload with *Analyze VLM now*, no-ZIP photo download, result zoom/pan, compact Split toggle).
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
 

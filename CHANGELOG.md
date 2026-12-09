@@ -4,6 +4,73 @@ All notable changes to Echapic Art. Newest first. Each release is written **Engl
 
 ---
 
+## v1.0.7 — 2026-12-09
+
+### English
+
+**Stable album queue, prompt & anatomy library, an opt-in web reference distiller, and a batch of mandatory UI/UX fixes.**
+
+- **Serialized, retrying uploads.** Uploads now run one image at a time with a unique UUID filename and retry up to three times with 1.5 s → 3 s → 5 s backoff on a network error or HTTP 429/502/503, so a slow phone link no longer drops an album.
+- **Independent Blob copies.** When images enter a tab, each `File` is read into a detached `Blob`/`File` before it is stored in IndexedDB `album-files`, so Android Chrome / Cốc Cốc revoking the original picker handle minutes later cannot break a queued run.
+- **Run modes: Classic vs Album.** `batchMode` adds **Classic** (sequential, window = 1, the stable pre-1.0.6 behaviour) and **Album** (a window). The album window default drops from 16 to **2** for 6 GB VRAM, still selectable at 1 / 2 / 4 / 8 / 16. An in-panel explainer updates live for Classic / Sliding / Wave and makes clear that Sliding and Wave only apply when Window > 1.
+- **Clear all source images.** A new **Clear all** button beside the Source images title wipes `tab.images`, `tab.states`, `tab.temps`, the tab's `album-files` IndexedDB records and the file picker.
+- **Dark lighting, skin-tone and garment locks.** The app now measures mean luminance and a crude skin-tone CIELAB before the VLM plans the edit. A dark/low-key scene adds a hard "preserve dark low-key ambient lighting, do NOT brighten the scene or turn a dark room into daylight" constraint, the original skin tone is locked ("keep exact original skin tone, no pink/yellow/tan shift"), and stockings/hosiery plus all unmentioned garments stay intact. `_compose_prompt` and `VLM_SYSTEM` are tightened so the scene, body size and accessories cannot drift outside the request.
+- **Line blueprint / structural edge lock (`lineGuide`).** A toggle asks the VLM to describe the anatomical proportions and contour lines first, and a real `Canny` edge map of the source is fed to the Qwen encoder as an extra structural reference image. This keeps anatomy and garment contours locked **without** touching the broken `QwenImageDiffsynthControlnet` (still `controlnet_ready: false`).
+- **Mask seam fix.** The feather blur now scales 12–20 px with the image (up to 40 px via a new **Mask feather** slider), the VLM studies the pixels around the mask boundary, and `refineResult()` adds **Boundary-Ring CIELAB Harmonization**: it samples a ~20 px ring just outside the mask on the original and pulls the inside region's L*, a*, b* toward it so skin/background meet seamlessly.
+- **Prompt & knowledge module library (`knowledge.py`).** A local store at `data/knowledge-library.json` with reference images under `data/library-refs/`, seeded with six built-in categories (people & portraits, medical anatomy, dark lighting & original skin, garments/hosiery, 2D/anime, 3D/PBR). Each module has `id`, `name`, `category`, `variables`, `visual_spec`, `positive_rules`, `negative_rules` and `reference_images`. Named **groups** apply several modules in one tap; create/edit/duplicate/delete modules and groups; **AI picks modules** lets the VLM read the image + prompt and choose.
+- **Opt-in web reference harvester.** Off by default (`LCIM_WEB_SEARCH=0`) and 100% separate from the editing flow. In its own dialog, after the user allows web search: `POST /mobile/library/web-search` downloads 4–12 sample images (DuckDuckGo / Wikimedia Commons, MIME + size checked, private-network/SSRF host block), the user ticks the ones they like or lets the VLM choose, and `POST /mobile/library/distill` turns them into a finished module (`visual_spec` + positive/negative rules + saved samples) to edit, name and group.
+- **UI/UX fixes.** When the progress strip is hidden, the Run button and the Stop / Skip / Hard-stop buttons are hidden together, leaving only **Show progress**. The Hard stop button shows plain text with **no icon**. The **View VLM reasoning** sheet re-fetches the trace from `/mobile/vlm-trace` when the client is empty and, in Direct mode or with the roles off, explains why and offers **Analyze VLM now**. `downloadAllResults` gains a **Download all to Photos (no ZIP)** path that fetches each image with the auth header and clicks a per-image `<a download>` 400 ms apart, plus `navigator.share({ files })`. The result frame gets `+ − ⤢` **zoom**, pinch/pan and double-tap reset applied to Before/After/Split together, and the **Split** toggle is a compact button on the Before/After bar (default off). Autotune traces are now stored so the reasoning view can show them.
+
+**Technical audit and limits**
+
+- ControlNet Canny stays locked (`controlnet_ready: false`); `lineGuide` uses the `Canny` node as a reference image, never `QwenImageDiffsynthControlnet`.
+- Web search is disabled until `LCIM_WEB_SEARCH=1`; it only talks to allow-listed hosts and blocks private/loopback/link-local addresses.
+- `cleanup_temp` never deletes a queued image: uploads happen per job and only settled/named temp files are removed.
+
+### Tiếng Việt
+
+**Hàng đợi album ổn định, kho module prompt & giải phẫu, tác vụ chưng cất tham chiếu từ Internet tùy chọn, và loạt sửa lỗi UI/UX bắt buộc.**
+
+- **Upload tuần tự, có thử lại.** Ảnh được tải lên từng cái một với tên UUID duy nhất, tự thử lại tối đa 3 lần (1,5 s → 3 s → 5 s) khi lỗi mạng hoặc HTTP 429/502/503, nên mạng điện thoại chậm không làm rơi album.
+- **Bản sao Blob độc lập.** Khi nạp vào tab, mỗi `File` được đọc sang `Blob`/`File` tách rời trước khi lưu vào IndexedDB `album-files`, nên Android Chrome/Cốc Cốc thu hồi quyền đọc `File` gốc sau vài phút cũng không làm hỏng lượt chờ.
+- **Chế độ chạy: Tuần tự vs Album.** `batchMode` thêm **Tuần tự** (cửa sổ = 1, hành vi ổn định trước v1.0.6) và **Album** (cửa sổ). Cửa sổ Album mặc định hạ từ 16 xuống **2** cho 6 GB VRAM, vẫn chọn 1 / 2 / 4 / 8 / 16. Hộp giải thích trong bảng cập nhật động cho Tuần tự / Cuốn chiếu / Từng đợt và nói rõ Cuốn chiếu/Từng đợt chỉ áp dụng khi Cửa sổ > 1.
+- **Xóa tất cả ảnh nguồn.** Nút **Xóa tất cả** cạnh tiêu đề Ảnh gốc xóa `tab.images`, `tab.states`, `tab.temps`, bản ghi `album-files` của tab và reset `<input type="file">`.
+- **Khóa ánh sáng tối, màu da & trang phục.** App đo độ sáng trung bình và tông da (CIELAB) trước khi VLM lập kế hoạch. Cảnh tối/low-key chèn ràng buộc cứng giữ ánh sáng tối (cấm làm sáng/biến thành ban ngày), khóa đúng tông da gốc (cấm lệch hồng/vàng/rám) và giữ nguyên vớ/tất cùng mọi trang phục không được yêu cầu sửa. `_compose_prompt` và `VLM_SYSTEM` được siết để bối cảnh, kích cỡ cơ thể và phụ kiện không tự đổi.
+- **Vẽ Line / Khóa nét cấu trúc (`lineGuide`).** Toggle yêu cầu VLM mô tả tỷ lệ giải phẫu và đường nét trước, đồng thời ảnh biên `Canny` của ảnh gốc được đưa vào encoder Qwen làm ảnh tham chiếu cấu trúc. Khóa giải phẫu và viền trang phục **mà không** đụng `QwenImageDiffsynthControlnet` đang lỗi (vẫn `controlnet_ready: false`).
+- **Sửa khớp mask.** Viền mềm co giãn 12–20 px theo ảnh (tới 40 px qua thanh **Độ mềm viền mask**), VLM phân tích vùng tiếp giáp quanh mask, và `refineResult()` thêm **Boundary-Ring CIELAB Harmonization**: lấy mẫu vành đai ~20 px sát ngoài mask trên ảnh gốc rồi kéo L*, a*, b* của vùng trong mask về đó để da/nền liền mạch.
+- **Kho Thư viện Module Prompt & Tri thức (`knowledge.py`).** Lưu tại `data/knowledge-library.json`, ảnh mẫu dưới `data/library-refs/`, có sẵn 6 danh mục (con người & chân dung, giải phẫu y khoa, ánh sáng tối & màu da, trang phục/vớ tất, 2D/anime, 3D/PBR). Mỗi module có `id`, `name`, `category`, `variables`, `visual_spec`, `positive_rules`, `negative_rules`, `reference_images`. **Nhóm** áp nhiều module một chạm; tạo/sửa/nhân bản/xóa module và nhóm; **AI tự chọn module** để VLM đọc ảnh + prompt và chọn.
+- **Học từ Internet (tùy chọn).** Mặc định TẮT (`LCIM_WEB_SEARCH=0`) và tách 100% khỏi luồng chỉnh ảnh. Trong dialog riêng, sau khi người dùng cho phép: `POST /mobile/library/web-search` tải 4–12 ảnh mẫu (DuckDuckGo / Wikimedia Commons, kiểm tra MIME + dung lượng, chặn mạng nội bộ/SSRF), người dùng tick ảnh ưng ý hoặc để VLM chọn, rồi `POST /mobile/library/distill` biến chúng thành module hoàn chỉnh (visual_spec + quy tắc cần/tránh + ảnh mẫu) để sửa, đặt tên và xếp nhóm.
+- **Sửa lỗi UI/UX.** Khi ẩn tiến độ, nút Chạy và nút Dừng / Bỏ qua / Dừng tất cả cùng ẩn, chỉ còn **Hiện tiến độ**. Nút Dừng tất cả chỉ còn chữ, **không icon**. Mục **Xem suy luận VLM** tự tải lại trace từ `/mobile/vlm-trace` khi client trống, và ở chế độ Trực tiếp/tắt 3 vai sẽ nêu lý do + nút **Phân tích VLM ngay**. `downloadAllResults` thêm **Tải tất cả về Ảnh (Không nén ZIP)** tải từng ảnh kèm auth header và bấm `<a download>` cách 400 ms, kèm `navigator.share({ files })`. Khung kết quả có **zoom** `+ − ⤢`, pinch/pan và double-tap reset áp đồng bộ Trước/Sau/Chia đôi; nút **Chia đôi** thu gọn trên thanh Trước/Sau (mặc định tắt). Trace autotune nay được lưu để xem trong suy luận.
+
+**Audit kỹ thuật và giới hạn**
+
+- ControlNet Canny vẫn khóa (`controlnet_ready: false`); `lineGuide` dùng node `Canny` làm ảnh tham chiếu, không dùng `QwenImageDiffsynthControlnet`.
+- Học từ Internet tắt tới khi đặt `LCIM_WEB_SEARCH=1`; chỉ nói chuyện với host trong allow-list và chặn địa chỉ nội bộ/loopback/link-local.
+- `cleanup_temp` không bao giờ xóa ảnh đang chờ: upload theo từng job và chỉ xóa file đã xong/được nêu tên.
+
+### 中文
+
+**稳定的相册队列、提示词与解剖模块库、可选的网络参考提炼器，以及一批必需的 UI/UX 修复。**
+
+- **串行且带重试的上传。** 一次只上传一张图，使用唯一 UUID 文件名，遇到网络错误或 HTTP 429/502/503 时按 1.5 s → 3 s → 5 s 重试最多三次，慢网络不再丢失相册。
+- **独立 Blob 副本。** 图片进入标签时先读成独立的 `Blob`/`File` 再写入 IndexedDB `album-files`，Android Chrome / Cốc Cốc 几分钟后收回原 File 句柄也不会破坏排队中的任务。
+- **运行模式：顺序 vs 相册。** `batchMode` 新增 **顺序**（窗口 = 1，1.0.6 前的稳定行为）与 **相册**（窗口）。相册默认窗口从 16 降到 **2**（6 GB 显存安全），仍可选 1 / 2 / 4 / 8 / 16。面板内说明随 顺序/滑动/分波 实时更新，并说明滑动与分波仅在窗口 > 1 时生效。
+- **清除全部原图。** 原图标题旁的 **全部清除** 按钮清空 `tab.images`、`tab.states`、`tab.temps`、该标签的 `album-files` 记录并重置文件选择框。
+- **暗光、肤色与服装锁定。** 规划前测量平均亮度与粗略肤色 CIELAB。暗调/low-key 场景强制保留暗光（禁止提亮或变成白天），锁定原始肤色（禁止偏粉/黄/棕），并保留丝袜及所有未被要求修改的服装配饰。`_compose_prompt` 与 `VLM_SYSTEM` 收紧，场景、体型与配饰不得越界。
+- **描线 / 结构边缘锁定（`lineGuide`）。** 开关让 VLM 先描述解剖比例与轮廓，并把源图的真实 `Canny` 边缘图作为附加结构参考图送入 Qwen 编码器；锁定解剖与服装轮廓且 **不** 触碰仍损坏的 `QwenImageDiffsynthControlnet`（仍 `controlnet_ready: false`）。
+- **遮罩接缝修复。** 羽化模糊随图像在 12–20 px 间缩放（新增 **遮罩羽化** 滑块可到 40 px），VLM 分析遮罩边界像素，`refineResult()` 增加 **边界环 CIELAB 协调**：在遮罩外侧约 20 px 采样并在原图上把内部区域的 L*、a*、b* 拉回，使皮肤/背景无缝衔接。
+- **提示词与知识模块库（`knowledge.py`）。** 存储于 `data/knowledge-library.json`，参考图在 `data/library-refs/`，内置 6 类（人物与肖像、医学解剖、暗光与原始肤色、服装/丝袜、2D/动漫、3D/PBR）。每个模块含 `id`、`name`、`category`、`variables`、`visual_spec`、`positive_rules`、`negative_rules`、`reference_images`。**组** 可一键应用多个模块；可新建/编辑/复制/删除模块与组；**AI 选模块** 让 VLM 读取图像+提示词后选择。
+- **可选的网络参考采集。** 默认关闭（`LCIM_WEB_SEARCH=0`），与修图流程 100% 分离。在独立对话框中，用户允许联网后：`POST /mobile/library/web-search` 下载 4–12 张样图（DuckDuckGo / Wikimedia Commons，校验 MIME 与大小，封锁内网/SSRF 主机），用户勾选喜欢的或让 VLM 选择，再由 `POST /mobile/library/distill` 提炼为完整模块（visual_spec + 正/负规则 + 保存样图）供编辑、命名和分组。
+- **UI/UX 修复。** 隐藏进度时，运行按钮与 停止 / 跳过 / 全部停止 一并隐藏，仅留 **显示进度**。全部停止按钮只显示文字，**无图标**。**查看 VLM 推理** 在客户端为空时自动从 `/mobile/vlm-trace` 重新拉取；在直接模式或三角色关闭时说明原因并提供 **立即分析 VLM**。`downloadAllResults` 增加 **全部下载到相册（不打包 ZIP）**：带鉴权头逐张拉取并每隔 400 ms 触发 `<a download>`，并支持 `navigator.share({ files })`。结果框新增 `+ − ⤢` **缩放**、双指缩放/拖动与双击复位，同步作用于 前/后/分割；**分割** 开关收为 前/后 栏上的小按钮（默认关闭）。自动调参的 trace 现已保存以便在推理面板查看。
+
+**技术审计与限制**
+
+- ControlNet Canny 仍锁定（`controlnet_ready: false`）；`lineGuide` 用 `Canny` 节点作参考图，绝不使用 `QwenImageDiffsynthControlnet`。
+- 网络搜索需 `LCIM_WEB_SEARCH=1` 才启用；只访问白名单主机并封锁私网/回环/链路本地地址。
+- `cleanup_temp` 绝不删除排队中的图片：按任务上传，只删除已完成/被点名的临时文件。
+
+---
+
 ## v1.0.6 — 2026-12-09
 
 ### English

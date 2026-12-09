@@ -1,8 +1,50 @@
 # Features and settings
 
-**Echapic Art v1.0.6.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
+**Echapic Art v1.0.7.** The interface defaults to English; Vietnamese and Chinese are in Settings. This page is the reference for what each control does. For the narrative product guide, see [`PRODUCT.md`](PRODUCT.md).
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文)
+
+---
+
+## v1.0.7 — what is new
+
+- **Run mode (Album panel).** **Classic** uploads and runs one image at a time (window = 1). **Album** runs a window; the default window is **2** for 6 GB VRAM and can be **1 / 2 / 4 / 8 / 16**. **Sliding** keeps the window full; **Wave** drains a block before starting the next. Sliding and Wave only apply when Window > 1; the in-panel explainer says so.
+- **Stable uploads.** Uploads are serialized with unique UUID names and retried 3× (1.5 s → 3 s → 5 s) on network errors or HTTP 429/502/503. Each picked file is copied into an independent Blob before it is stored in IndexedDB.
+- **Clear all source images.** A **Clear all** button beside the Source images title clears the images, states, temp refs, the tab's IndexedDB album files and the file picker.
+- **Dark lighting / skin tone / garments.** Luminance and a crude skin-tone CIELAB are measured before the VLM plans. A dark scene locks the low-key lighting; the original skin tone is preserved; stockings and unmentioned garments stay intact.
+- **Line blueprint.** *Draw line / structural edges* asks the VLM for a structural description and feeds a real **Canny** edge map to the Qwen encoder as a reference — without the broken ControlNet.
+- **Mask seam.** Feather blur scales 12–20 px (up to 40 px via the **Mask feather** slider), the VLM reads the boundary pixels, and `refineResult` runs **Boundary-Ring CIELAB Harmonization** against a ~20 px ring outside the mask.
+- **Prompt & knowledge library.** Open **Library** in the Edit request header: six built-in categories, custom variables, **groups**, module create/edit/duplicate/delete, and **AI picks modules**.
+- **Learn from the Internet (opt-in).** Off by default (`LCIM_WEB_SEARCH=0`). In its own dialog: search 4–12 samples (DuckDuckGo / Wikimedia, SSRF-blocked), tick or let the VLM choose, then **Distill** into a finished module.
+- **UI/UX.** Hidden progress hides Run + Stop + Skip + Hard stop (only *Show progress* remains); Hard stop has no icon; the VLM reasoning sheet reloads from `/mobile/vlm-trace` and offers **Analyze VLM now**; **Download all to Photos (no ZIP)** saves each image with the auth header; the result frame zooms/pans and the **Split** toggle is a compact button on the Before/After bar.
+
+---
+
+## v1.0.7 — những điểm mới
+
+- **Chế độ chạy (bảng Album).** **Tuần tự** tải và chạy từng ảnh (cửa sổ = 1). **Album** chạy theo cửa sổ; mặc định **2** cho 6 GB VRAM, chọn **1 / 2 / 4 / 8 / 16**. **Cuốn chiếu** giữ đầy cửa sổ; **Từng đợt** xong cả khối mới sang khối sau. Cuốn chiếu/Từng đợt chỉ áp dụng khi Cửa sổ > 1; hộp giải thích trong bảng nói rõ.
+- **Upload ổn định.** Tải tuần tự, tên UUID, thử lại 3 lần (1,5 → 3 → 5 s) khi lỗi mạng hoặc 429/502/503. Mỗi tệp được sao sang Blob độc lập trước khi lưu IndexedDB.
+- **Xóa tất cả ảnh nguồn.** Nút **Xóa tất cả** cạnh tiêu đề Ảnh gốc xóa ảnh, trạng thái, temp, `album-files` của tab và input file.
+- **Ánh sáng tối / màu da / trang phục.** Đo độ sáng và tông da CIELAB trước khi VLM lập kế hoạch; cảnh tối khóa low-key, giữ tông da gốc, giữ vớ/tất và trang phục không yêu cầu sửa.
+- **Vẽ line cấu trúc.** *Vẽ Line / Khóa nét cấu trúc* cho VLM mô tả cấu trúc và đưa ảnh biên **Canny** vào encoder Qwen làm tham chiếu — không dùng ControlNet lỗi.
+- **Khớp mask.** Viền mềm 12–20 px (tới 40 px qua thanh **Độ mềm viền mask**), VLM đọc vùng biên, `refineResult` chạy **Boundary-Ring CIELAB** với vành đai ~20 px ngoài mask.
+- **Kho module prompt & tri thức.** Mở **Kho thư viện** ở tiêu đề Yêu cầu: 6 danh mục dựng sẵn, biến tùy chỉnh, **nhóm**, tạo/sửa/nhân bản/xóa module, và **AI tự chọn module**.
+- **Học từ Internet (tùy chọn).** Mặc định TẮT (`LCIM_WEB_SEARCH=0`). Dialog riêng: tìm 4–12 ảnh mẫu (DuckDuckGo / Wikimedia, chặn SSRF), tick hoặc để VLM chọn, rồi **Chưng cất** thành module.
+- **UI/UX.** Ẩn tiến độ ẩn cả Chạy + Dừng + Bỏ qua + Dừng tất cả (chỉ còn *Hiện tiến độ*); Dừng tất cả không icon; khung suy luận VLM tự tải lại từ `/mobile/vlm-trace` và có **Phân tích VLM ngay**; **Tải tất cả về Ảnh (Không nén ZIP)** lưu từng ảnh kèm auth; khung kết quả zoom/pan và nút **Chia đôi** thu gọn trên thanh Trước/Sau.
+
+---
+
+## v1.0.7 — 新增内容
+
+- **运行模式（相册面板）。** **顺序** 一次上传并运行一张（窗口 = 1）。**相册** 按窗口运行；6 GB 显存默认 **2**，可选 **1 / 2 / 4 / 8 / 16**。**滑动** 保持窗口满载；**分波** 跑完一组再下一组。滑动/分波仅在窗口 > 1 时生效；面板内说明会明示。
+- **稳定上传。** 串行上传，唯一 UUID 文件名，遇到网络错误或 429/502/503 时重试 3 次（1.5 → 3 → 5 s）。每个文件先复制为独立 Blob 再存入 IndexedDB。
+- **清除全部原图。** 原图标题旁的 **全部清除** 按钮清除图片、状态、临时引用、该标签的 `album-files` 与文件选择框。
+- **暗光 / 肤色 / 服装。** 规划前测量亮度与粗略肤色 CIELAB；暗场景锁定 low-key，保留原始肤色，保留丝袜及未被要求修改的服装。
+- **结构描线。** *描线 / 结构边缘锁定* 让 VLM 描述结构，并把真实 **Canny** 边缘图作为参考送入 Qwen 编码器——不使用损坏的 ControlNet。
+- **遮罩接缝。** 羽化随图在 12–20 px（滑块可至 40 px），VLM 读取边界像素，`refineResult` 对遮罩外约 20 px 环做 **边界环 CIELAB 协调**。
+- **提示词与知识模块库。** 在请求标题打开 **资源库**：6 个内置类别、自定义变量、**组**、模块增删改复制，以及 **AI 选模块**。
+- **从互联网学习（可选）。** 默认关闭（`LCIM_WEB_SEARCH=0`）。独立对话框：搜索 4–12 张样图（DuckDuckGo / Wikimedia，封锁 SSRF），勾选或让 VLM 选择，再 **提炼** 为模块。
+- **UI/UX。** 隐藏进度时同时隐藏 运行 + 停止 + 跳过 + 全部停止（仅留 *显示进度*）；全部停止无图标；VLM 推理面板自动从 `/mobile/vlm-trace` 重载并提供 **立即分析 VLM**；**全部下载到相册（不打包 ZIP）** 带鉴权逐张保存；结果框支持缩放/平移，**分割** 收为 前/后 栏上的小按钮。
 
 ---
 

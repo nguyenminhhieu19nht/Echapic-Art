@@ -6,9 +6,18 @@ For a security issue in Echapic Art, use the repository's **Security → Advisor
 
 Include the release or commit, affected component, expected and observed behavior, and potential impact. If needed, use a minimal example with synthetic data on an instance you own. Do not include photos, prompts, full logs, account details, API keys, private device names or tailnet URLs. For issues specific to an upstream dependency, use that project's security reporting channel.
 
-Report against the latest published Echapic Art release where possible (currently `v1.0.5`). This policy does not promise security updates for older releases or a fixed response time.
+Report against the latest published Echapic Art release where possible (currently `v1.0.7`). This policy does not promise security updates for older releases or a fixed response time.
 
-## Access control in v1.0.5
+## Web reference harvester (v1.0.7)
+
+The **Learn from the Internet** task is **off by default** (`LCIM_WEB_SEARCH=0`) and lives entirely outside the image-editing flow.
+
+- It is available only after the user enables it on the server and confirms in its own dialog.
+- `POST /mobile/library/web-search` only talks to allow-listed hosts (DuckDuckGo, Wikimedia Commons); every returned image URL is checked against a private/loopback/link-local/reserved IP block list before download, then validated for MIME type and a size cap. This blocks SSRF against internal services.
+- The library store (`data/knowledge-library.json`) and reference images (`data/library-refs/`) are local only and never uploaded.
+- The other library routes (list, module/group save/delete, and the VLM `autoselect`/`distill`) are classified as read/heavy for rate-limiting and require the same auth layer as the rest of `/mobile/*`.
+
+## Access control in v1.0.7
 
 Echapic Art adds an application-level authentication and hardening layer in front of the editor (`/mobile/*`, `/editor`) and the ComfyUI routes the editor uses. **It does not replace network security**: keep the server on loopback and use Tailscale ACLs and device approval as described below.
 

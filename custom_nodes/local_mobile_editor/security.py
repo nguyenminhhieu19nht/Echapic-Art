@@ -106,6 +106,9 @@ HEAVY_PATHS = {
     "/mobile/privacy/purge",
     "/mobile/maintenance/cleanup",
     "/mobile/batch-zip",
+    "/mobile/library/web-search",
+    "/mobile/library/distill",
+    "/mobile/library/autoselect",
 }
 UPLOAD_PATHS = {"/upload/image", "/upload/mask"}
 

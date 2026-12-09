@@ -130,6 +130,7 @@ The request may be written in Vietnamese. Read it correctly, keep its exact mean
 "denoise" is the recommended edit strength from 0.25 to 1.0: lower keeps the original photo, higher repaints more.
 Put all actionable detail into editing_plan. The plan must make the requested change clearly visible; never say the image should stay unchanged. Prefer the smallest change that fully satisfies the request.
 Keep the user's exact intent. Do not invent edits that the user did not ask for.
+Do not change the scene, the ambient lighting, the body size/shape or any accessory outside the user's request. Never brighten a dark low-key scene, never shift the skin tone, and never remove or recolour garments or stockings the user did not mention.
 Use an empty array when no preserve or avoid item applies. Never repeat the schema placeholders."""
 
 VLM_REVIEW_SYSTEM = """You are the critic in a multi-agent image-editing pipeline.
@@ -690,7 +691,9 @@ def _role_fail(trace, entry, error):
 def _context_hint(options):
     mode = str(options.get("mode") or "").lower()
     hints = {
-        "inpaint": "The user painted a mask. Only the masked region may change; every pixel outside the mask must stay identical.",
+        "inpaint": ("The user painted a mask. Only the masked region may change; every pixel outside the mask must stay identical. "
+                    "Study the pixels immediately around the mask boundary (skin/background material, light direction, shadows and grain) "
+                    "and force the new drawing to continue them seamlessly across the seam."),
         "protect": "The user marked a protected region. That region must stay identical; edit only the rest of the image.",
         "outpaint": "The canvas was extended. Fill only the newly added border area, continue the existing scene, and match its light, perspective and grain.",
     }
@@ -707,12 +710,77 @@ def _context_hint(options):
         hint += " Keep the subject's pose, silhouette and layout locked to the source."
     if options.get("subject"):
         hint += " Preserve the subject's face, identity, product label, logo and fine details."
+    if options.get("line_guide"):
+        hint += (" Draw a structural line blueprint first: reason about the anatomy proportions, contour lines, garment seams "
+                 "and object outlines before rendering, and keep those structural lines locked to the source reference.")
+    if options.get("light_lock"):
+        hint += (" This scene is low-key / dark. Preserve the dark low-key ambient lighting; do NOT brighten the scene or turn "
+                 "a dark room into daylight. Keep the original exposure, shadows and colour temperature.")
+    if options.get("skin_lock"):
+        hint += (" Keep the exact original skin tone; no pink, yellow or tan shift. Match the CIELAB skin colour of the source.")
+    if options.get("garment_lock"):
+        hint += (" Preserve stockings, hosiery and all unmentioned garments and accessories intact; do not restyle, remove or "
+                 "recolour any clothing the user did not ask to change.")
     return hint.strip()
+
+
+def _rgb_to_lab(r, g, b):
+    def lin(v):
+        v = v / 255.0
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    R, G, B = lin(r), lin(g), lin(b)
+    x = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047
+    y = (R * 0.2126 + G * 0.7152 + B * 0.0722)
+    z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883
+
+    def f(t):
+        return t ** (1 / 3) if t > 0.008856 else (7.787 * t + 16 / 116)
+    x, y, z = f(x), f(y), f(z)
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)]
+
+
+def _scene_analysis(image):
+    """Mean luminance (Rec.709) and crude skin-tone (CIELAB) of the source image.
+
+    Used to auto-lock a dark low-key scene and the original skin tone before the
+    VLM plans the edit, so a local change cannot brighten the room or shift skin.
+    """
+    try:
+        frame = _image_array(image).astype(np.float32)
+    except Exception:
+        return {"dark": False, "mean_luma": None, "skin": None}
+    r, g, b = frame[:, :, 0], frame[:, :, 1], frame[:, :, 2]
+    luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    mean = float(luma.mean()) / 255.0
+    dark = mean < 0.28
+    skin = None
+    try:
+        cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
+        cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b
+        mask = ((r > 95) & (g > 40) & (b > 20) & (r > g) & (r > b)
+                & (np.abs(r - g) > 15) & (cb > 77) & (cb < 127) & (cr > 133) & (cr < 173))
+        total = frame.shape[0] * frame.shape[1]
+        if int(mask.sum()) > max(64, total * 0.01):
+            lab = _rgb_to_lab(float(r[mask].mean()), float(g[mask].mean()), float(b[mask].mean()))
+            skin = [round(lab[0], 1), round(lab[1], 1), round(lab[2], 1)]
+    except Exception:
+        skin = None
+    return {"dark": bool(dark), "mean_luma": round(mean, 3), "skin": skin}
 
 
 def _ask_vlm(image, prompt, timeout, prompt_id, options=None):
     options = options or {}
+    # Auto-lock a dark low-key scene and the exact skin tone unless the client
+    # explicitly disables it. A local edit must not brighten the room or shift skin.
+    scene = _scene_analysis(image)
+    if scene.get("dark") and not (options.get("light_lock") is False):
+        options["light_lock"] = True
+    if scene.get("skin") and not (options.get("skin_lock") is False):
+        options["skin_lock"] = True
+    if options.get("garment_lock") is None and not (options.get("garment_lock") is False):
+        options["garment_lock"] = True
     trace = _new_trace(prompt_id, prompt)
+    trace["scene_analysis"] = scene
     preset = str(options.get("preset") or "balanced").lower()
     trace["preset"] = preset if preset in CRITIC_PRESETS else "balanced"
     trace["thinking"] = bool(options.get("thinking", _thinking_enabled()))
@@ -814,6 +882,30 @@ def _ask_vlm(image, prompt, timeout, prompt_id, options=None):
         raise
 
 
+def _module_rules(options):
+    """Return (positive_rules, negative_rules) from the module library the user selected.
+
+    Modules live in data/knowledge-library.json; unknown ids are ignored so a
+    stale id never breaks a render.
+    """
+    ids = options.get("modules") if isinstance(options, dict) else None
+    if not isinstance(ids, list) or not ids:
+        return [], []
+    positive, negative = [], []
+    try:
+        from . import knowledge
+        for module in knowledge.modules_by_ids(ids):
+            for rule in module.get("positive_rules") or []:
+                if isinstance(rule, str) and rule and rule not in positive:
+                    positive.append(rule)
+            for rule in module.get("negative_rules") or []:
+                if isinstance(rule, str) and rule and rule not in negative:
+                    negative.append(rule)
+    except Exception:
+        return [], []
+    return positive[:24], negative[:24]
+
+
 def _compose_prompt(prompt, plan, lineart_added, options=None):
     options = options or {}
     analyst = plan.get("analyst") or {}
@@ -842,6 +934,22 @@ def _compose_prompt(prompt, plan, lineart_added, options=None):
         preserve.append("the subject's pose, silhouette, camera angle and layout")
     if options.get("subject"):
         preserve.append("the subject's face, identity, product label, logo and fine details")
+    if options.get("light_lock"):
+        preserve.append("the original dark low-key ambient lighting")
+        sections.append("Preserve dark low-key ambient lighting: do NOT brighten the scene or turn a dark room into daylight.")
+    if options.get("skin_lock"):
+        preserve.append("the exact original skin tone")
+        sections.append("Keep the exact original skin tone with no pink, yellow or tan shift.")
+    if options.get("garment_lock"):
+        preserve.append("stockings, hosiery and every unmentioned garment and accessory")
+        sections.append("Preserve stockings/hosiery and all unmentioned garments intact.")
+    if options.get("line_guide"):
+        sections.append("Follow a structural line blueprint: keep anatomical proportions and contour lines, garment seams and object outlines locked to <image1>.")
+    module_positive, module_negative = _module_rules(options)
+    for rule in module_positive:
+        sections.append(rule)
+    if module_negative:
+        sections.append("Do not introduce: " + "; ".join(module_negative) + ".")
     if preserve:
         sections.append("Preserve exactly: " + "; ".join(preserve) + ". Still apply the requested change clearly.")
     if options.get("color_lock", True):
@@ -1066,9 +1174,15 @@ def _clean_options(value):
         if text:
             options[key] = text
     for key in ("thinking", "structure", "subject", "translate", "painted",
-                "color_lock", "no_prompt_log", "controlnet"):
+                "color_lock", "no_prompt_log", "controlnet", "line_guide",
+                "light_lock", "skin_lock", "garment_lock"):
         if isinstance(value.get(key), bool):
             options[key] = value[key]
+    modules = value.get("modules")
+    if isinstance(modules, list):
+        cleaned = [m for m in (_clean_text(item, 60) for item in modules[:12]) if m]
+        if cleaned:
+            options["modules"] = cleaned
     try:
         strength = float(value.get("structure_strength"))
         options["structure_strength"] = max(0.05, min(1.5, strength))
@@ -1487,12 +1601,20 @@ async def mobile_config(request):
         hardware = _tools.vram_snapshot()
     except Exception:
         pass
+    knowledge_info = {"enabled": True, "categories": [], "module_count": 0}
+    try:
+        from . import knowledge as _knowledge
+        knowledge_info = _knowledge.summary()
+    except Exception:
+        pass
     return web.json_response({
-        "version": "1.0.6",
+        "version": "1.0.7",
         "batch": {
-            "window": 16,
-            "min_window": 4,
+            "window": 2,
+            "min_window": 1,
             "max_window": 16,
+            "windows": [1, 2, 4, 8, 16],
+            "default_mode": "album",
             "strategy": "sliding",
             "upload_ms": 2400,
             "heavy_ms": 5600,
@@ -1513,6 +1635,8 @@ async def mobile_config(request):
         "model_patches": patches,
         "tools": tools_info,
         "hardware": hardware,
+        "knowledge": knowledge_info,
+        "web_harvester_default": False,
         "lineart": _lineart_enabled(),
         "vlm_timeout": _vlm_timeout(),
         "forecast": _enabled(),
@@ -2366,6 +2490,25 @@ async def mobile_vlm_autotune(request):
             None, lambda: _chat_message(base_url, model, VLM_AUTOTUNE_SYSTEM, user_text,
                                         _image_data_url(image), timeout, _setting("LCIM_FORECAST_KEEP_ALIVE", "30s")))
         settings = _parse_autotune(reply["content"], prompt)
+        # Store an autotune trace so the reasoning view can show what VLM chose,
+        # mapped to the analysis id (and later copied to the job prompt_id).
+        trace_id = _clean_text(body.get("analysis_id"), 80) or str(uuid.uuid4())
+        try:
+            trace = _new_trace(trace_id, prompt)
+            role_system = VLM_AUTOTUNE_SYSTEM
+            entry = _role_start(trace, "autotune", role_system, user_text)
+            _role_done(trace, entry, reply, settings)
+            trace["status"] = "done"
+            trace["duration_ms"] = int((time.monotonic() - started) * 1000)
+            trace["final_prompt"] = _compose_prompt(prompt, {
+                "editing_plan": settings.get("rationale") or "", "visual_prompt": "", "analyst": {},
+                "preserve": [], "avoid": [], "style": "realistic", "denoise": settings.get("denoise")},
+                False, _clean_options(body.get("options") if isinstance(body.get("options"), dict) else {}))
+            _trace_store(trace)
+            settings["analysis_id"] = trace_id
+            settings["trace"] = trace
+        except Exception:
+            pass
     except ValueError as error:
         return web.json_response({"error": str(error)}, status=400)
     except Exception as error:
@@ -2462,6 +2605,12 @@ try:  # Album Engine: batch skip / hard stop / ZIP. Routes only, no models.
     _lcim_batch.install()
 except Exception as _batch_error:  # pragma: no cover
     logging.warning("LCIM batch controls unavailable: %s", _batch_error)
+
+try:  # Prompt & knowledge module library + opt-in web reference harvester.
+    from . import knowledge as _lcim_knowledge
+    _lcim_knowledge.install()
+except Exception as _knowledge_error:  # pragma: no cover
+    logging.warning("LCIM knowledge library unavailable: %s", _knowledge_error)
 
 try:  # Auth guard goes first in the chain; must be registered before app start.
     security.install()

@@ -556,6 +556,8 @@ async function main() {
                 await setFiles("#source-file", sixFiles);
                 await waitFor("document.querySelectorAll('#image-list .image-item').length === 6");
                 await setValue("#prompt", "Apply the same edit independently");
+                // v1.0.7 default window is 2; this test wants all six in flight.
+                await setValue("#batch-window", "16");
                 await evaluate("window.__holdNew = true");
                 const sequenceBase = await evaluate("window.__submissions.length");
                 await click("#run");
@@ -600,6 +602,39 @@ async function main() {
                     hidden: document.querySelector('#download-all').hidden,
                     text: document.querySelector('#download-all').textContent })`);
                 assert(!downloadAll.hidden && /6/.test(downloadAll.text), `download-all missing: ${JSON.stringify(downloadAll)}`);
+                assert((await evaluate("document.querySelector('#download-all-photos').hidden")) === false, "download-to-photos button missing");
+                // v1.0.7: Split toggle sits on the Before/After bar, and the zoom cluster exists.
+                const resultBar = await evaluate(`(() => {
+                    const bar = document.querySelector('.compare-bar');
+                    return { hasSplit: Boolean(bar && bar.querySelector('#split-toggle')),
+                        hasZoom: Boolean(document.querySelector('#result-zoom-in') && document.querySelector('#result-zoom-out') && document.querySelector('#result-zoom-reset')),
+                        splitOff: document.querySelector('#split-toggle').getAttribute('aria-pressed') };
+                })()`);
+                assert(resultBar.hasSplit, "split toggle not on the Before/After bar");
+                assert(resultBar.hasZoom, "result zoom controls missing");
+                assert(resultBar.splitOff === "false", "split should default off");
+                // Zoom changes the result transform; reset returns to scale 1.
+                await evaluate("document.querySelector('#result-zoom-in').click()");
+                const zoomed = await evaluate("document.querySelector('#result-canvas').style.transform");
+                assert(/scale\(1\.[0-9]/.test(zoomed), `zoom did not apply: ${zoomed}`);
+                await evaluate("document.querySelector('#result-zoom-reset').click()");
+                assert(/scale\(1\)/.test(await evaluate("document.querySelector('#result-canvas').style.transform")), "zoom reset failed");
+                // Hard stop must render as plain text with no ⏹ icon.
+                assert(!/⏹/.test(await text("#hard-stop")), "hard stop still shows an icon");
+                // VLM reasoning sheet shows the Analyze-now affordance instead of a blank box.
+                await click("#vlm-open");
+                await waitFor("document.querySelector('#vlm-dialog').open");
+                assert((await evaluate("Boolean(document.querySelector('#vlm-analyze-now'))")) === true, "analyze-vlm-now button missing");
+                await evaluate("document.querySelector('#vlm-close').click()");
+                // Module library loads built-in modules and a group can be created.
+                await click("#library-open");
+                await waitFor("document.querySelector('#library-dialog').open");
+                await waitFor("document.querySelectorAll('.library-module').length > 0", 8000, "library modules");
+                const libraryCount = await evaluate("document.querySelectorAll('.library-module').length");
+                assert(libraryCount >= 6, `library modules missing: ${libraryCount}`);
+                await evaluate("document.querySelector('.library-module .run, .library-module .action').click()");
+                await waitFor("document.querySelector('#active-modules').hidden === false", 5000, "active module chip");
+                await click("#library-done");
 
                 // Result selection + language switch localizes stored status.
                 await evaluate("document.querySelector('#result-list .result-item').click()");
@@ -620,6 +655,8 @@ async function main() {
                 await setFiles("#source-file", sixFiles);
                 await waitFor("document.querySelectorAll('#image-list .image-item').length === 6");
                 await setValue("#prompt", "Album skip and stop");
+                // Window 16 so all six album jobs launch together for Skip/Hard stop.
+                await setValue("#batch-window", "16");
                 await evaluate("window.__holdNew = true; window.__batchControls = []");
                 const albumBase = await evaluate("window.__submissions.length");
                 await click("#run");
@@ -801,6 +838,10 @@ async function main() {
             await click("#source-paste");
             await waitFor("document.querySelectorAll('#image-list .image-item').length === 1", 8000, "latest clipboard image");
             assert((await evaluate("document.querySelector('#multi-paste-dialog').open")) === false, "multi-paste dialog opened while disabled");
+            // v1.0.7: Clear all source images resets the row + file input.
+            await click("#clear-sources");
+            await waitFor("document.querySelectorAll('#image-list .image-item').length === 0", 5000, "clear all sources");
+            assert((await evaluate("document.querySelector('#clear-sources').hidden")) === true, "clear-sources should hide with no images");
             await evaluate(`(() => {
                 const setting = document.querySelector('#set-multi-paste');
                 setting.checked = true;

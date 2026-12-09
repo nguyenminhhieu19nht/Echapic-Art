@@ -88,7 +88,11 @@ const DEFAULT_SETTINGS = {
     tierApplied: false, recipeScore: 80, confirmChanges: true,
     // v1.0.6 Album Engine: slide or wave a window of images, and pace the two
     // lanes that `security.py` rate-limits (uploads and heavy GPU routes).
-    batchWindow: 16, batchStrategy: "sliding", batchPace: "auto",
+    // v1.0.7: batchMode picks Classic (sequential, window 1) or Album (window);
+    // the album default window drops to 2 as a safe pick for 6 GB VRAM.
+    batchMode: "album", batchWindow: 2, batchStrategy: "sliding", batchPace: "auto",
+    feather: 16, lineGuide: false, lightLock: true, skinLock: true, garmentLock: true,
+    modules: [],
     // App background: the image/GIF itself lives in IndexedDB, not localStorage.
     appBg: false, bgOpacity: 55, bgBlur: 6, bgDim: 35, bgFit: "cover", bgPosition: "center", bgScroll: false,
     bgX: 0, bgY: 0, bgZoom: 100,
@@ -171,6 +175,15 @@ function loadSettings() {
     if (!saved.themeId) settings.themeId = "qwen";
     // v1.0.3 renamed the fourth mode from "create" to "text" (badge T).
     if (settings.editMode === "create") settings.editMode = "text";
+    // v1.0.7 introduced batchMode; upgrade once from the v1.0.6 window of 16
+    // to the safer Album default of 2 (6 GB VRAM).
+    if (!saved.batchMode) {
+        settings.batchMode = "album";
+        settings.batchWindow = 2;
+    }
+    if (typeof settings.lineGuide !== "boolean") settings.lineGuide = false;
+    if (typeof settings.feather !== "number") settings.feather = 16;
+    if (!Array.isArray(settings.modules)) settings.modules = [];
     return settings;
 }
 
@@ -824,10 +837,19 @@ const FEATURE_INFO = {
     album: {
         group: "edit",
         title: { vi: "Album Engine", en: "Album Engine" },
-        summary: { vi: "Một tab giữ nhiều ảnh, chạy theo cửa sổ trượt và dọn file tạm sau mỗi ảnh.", en: "One tab holds many images, runs a sliding window and cleans temp files per image." },
+        summary: { vi: "Tuần tự hoặc cửa sổ Album (Cuốn chiếu / Từng đợt) cho nhiều ảnh trong một tab.", en: "Classic or an Album window (Sliding / Wave) for many images in one tab." },
         body: {
-            vi: `<h3>Nó làm gì?</h3><p>Ở chế độ <strong>Xử lý theo lượt</strong>, mỗi ảnh gốc là một lượt chỉnh sửa riêng trong <strong>album</strong> của tab. Album nhận không giới hạn ảnh từ nút Thêm ảnh hoặc Dán từ clipboard; File gốc được lưu trong IndexedDB để reload không mất.</p><h3>Cuốn chiếu và Từng đợt</h3><ul><li><strong>Cuốn chiếu</strong> (mặc định): giữ đầy cửa sổ, ảnh vừa xong thì nạp ảnh kế tiếp ngay.</li><li><strong>Từng đợt</strong>: chạy một khối, xong cả khối mới sang khối sau.</li><li><strong>Cửa sổ</strong> 4 / 8 / 16 chọn số ảnh chạy cùng lúc; mặc định 16.</li></ul><h3>Skip và Dừng hẳn</h3><ul><li><strong>⏭ Bỏ qua ảnh này</strong>: dừng đúng ảnh đang vẽ (hủy upload/VLM hoặc ngắt job trên GPU) rồi nạp ảnh kế tiếp.</li><li><strong>⏹ DỪNG TẤT CẢ</strong>: chạm hai lần liên tiếp; dọn queue, ngắt GPU, đóng VLM và dọn file tạm. Ảnh đã xong vẫn được giữ.</li></ul><div class="info-tip">Album ít hơn 20 kết quả thì ZIP tạo ngay trong trình duyệt. Trên 20 ảnh, máy chủ tự gói ZIP và điện thoại tải thẳng.</div>`,
-            en: `<h3>What it does</h3><p>In <strong>Separate edits</strong> mode, each source image is its own edit inside the tab's <strong>album</strong>. The album takes any number of images from Add images or Paste from clipboard; the original Files are stored in IndexedDB so a reload does not lose them.</p><h3>Sliding and Wave</h3><ul><li><strong>Sliding</strong> (default): keep the window full; when one image finishes the next starts immediately.</li><li><strong>Wave</strong>: run a block, finish the whole block, then start the next.</li><li><strong>Window</strong> 4 / 8 / 16 picks how many images run at once; the default is 16.</li></ul><h3>Skip and Hard stop</h3><ul><li><strong>⏭ Skip this image</strong>: stop only the image being drawn (cancel its upload/VLM, or interrupt its GPU job) and start the next.</li><li><strong>⏹ HARD STOP</strong>: tap twice within two seconds; it wipes the queue, interrupts the GPU, closes the VLM socket and cleans temp files. Finished images are kept.</li></ul><div class="info-tip">An album with 20 results or fewer zips in the browser. Above 20, the server packs the ZIP and the phone downloads it directly.</div>`,
+            vi: `<h3>Ba chế độ</h3><ul><li><strong>Tuần tự (Classic)</strong>: tải và chạy từng ảnh một (cửa sổ = 1). Ổn định nhất cho máy yếu.</li><li><strong>Cuốn chiếu (Sliding)</strong>: giữ đầy <em>N</em> slot; ảnh vừa xong thì nạp ảnh kế tiếp ngay để chạy nhanh nhất.</li><li><strong>Từng đợt (Wave)</strong>: chạy sạch cả đợt <em>N</em> ảnh rồi mới sang đợt sau (để kiểm tra/tải từng đợt và giảm tải bộ nhớ).</li></ul><p><strong>Cuốn chiếu và Từng đợt chỉ áp dụng khi Cửa sổ &gt; 1.</strong> Cửa sổ chọn 1 / 2 / 4 / 8 / 16; mặc định <strong>2</strong> an toàn cho 6 GB VRAM.</p><h3>Skip và Dừng hẳn</h3><ul><li><strong>Bỏ qua ảnh này</strong>: dừng đúng ảnh đang vẽ rồi nạp ảnh kế tiếp.</li><li><strong>DỪNG TẤT CẢ</strong>: chạm hai lần liên tiếp; dọn queue, ngắt GPU, đóng VLM và dọn file tạm. Ảnh đã xong vẫn được giữ.</li></ul><div class="info-tip">Mỗi ảnh được tải lên ngay trước lượt của nó (có tự thử lại), nên máy chủ không giữ hàng trăm file tạm. Album ≤ 20 kết quả tự nén ZIP trong trình duyệt.</div>`,
+            en: `<h3>Three modes</h3><ul><li><strong>Classic</strong>: upload and run one image at a time (window = 1). The most stable mode for weak machines.</li><li><strong>Sliding</strong>: keep <em>N</em> slots full; when one image finishes the next starts immediately for the fastest run.</li><li><strong>Wave</strong>: run a clean block of <em>N</em> images, then start the next block (to check/download each block and lower memory).</li></ul><p><strong>Sliding and Wave only apply when Window &gt; 1.</strong> Window offers 1 / 2 / 4 / 8 / 16; the default is <strong>2</strong>, safe for 6 GB VRAM.</p><h3>Skip and Hard stop</h3><ul><li><strong>Skip this image</strong>: stop only the image being drawn and start the next.</li><li><strong>HARD STOP</strong>: tap twice within two seconds; it wipes the queue, interrupts the GPU, closes the VLM socket and cleans temp files. Finished images are kept.</li></ul><div class="info-tip">Each image uploads right before its own job (with automatic retry), so the server never holds hundreds of temp files. An album of 20 results or fewer zips in the browser.</div>`,
+        },
+    },
+    library: {
+        group: "edit",
+        title: { vi: "Kho thư viện Module", en: "Prompt module library" },
+        summary: { vi: "Module prompt dựng sẵn, nhóm, và tác vụ Học từ Internet độc lập. Mặc định tắt.", en: "Built-in prompt modules, groups, and a separate opt-in web learner. Off by default." },
+        body: {
+            vi: `<h3>Kho module</h3><p>Mở <strong>Kho thư viện</strong> ở tiêu đề Yêu cầu. Mỗi module có <em>visual_spec</em>, quy tắc cần/tránh và biến tùy chỉnh; bấm <strong>Dùng</strong> để nhập vào lượt chạy. Bạn có thể tạo, sửa, nhân bản, xóa module và gom thành <strong>nhóm</strong> áp dụng một chạm. <strong>AI tự chọn module</strong> để VLM đọc ảnh + prompt và chọn giúp.</p><h3>Học từ Internet (tùy chọn)</h3><p>Mặc định <strong>TẮT</strong> và tách biệt 100% khỏi luồng chỉnh ảnh. Trong dialog riêng, sau khi bạn cho phép tìm kiếm mạng: tìm 4–12 ảnh mẫu (DuckDuckGo/Wikimedia, đã chặn địa chỉ nội bộ/SSRF), tick ảnh ưng ý hoặc để VLM chọn, rồi <strong>Chưng cất</strong> thành module hoàn chỉnh để lưu. Cần đặt <code>LCIM_WEB_SEARCH=1</code> trên server.</p><div class="info-tip">Module chỉ thêm quy tắc vào prompt; chúng không gửi dữ liệu đi đâu và không đổi ảnh gốc.</div>`,
+            en: `<h3>The module library</h3><p>Open <strong>Library</strong> in the Edit request header. Each module has a <em>visual_spec</em>, positive/negative rules and custom variables; tap <strong>Use</strong> to import it into this run. Create, edit, duplicate or delete modules and group them for one-tap application. <strong>AI picks modules</strong> lets the VLM read the image + prompt and choose for you.</p><h3>Learn from the Internet (opt-in)</h3><p>Off by default and 100% separate from the editing flow. In its own dialog, after you allow web search: search 4–12 sample images (DuckDuckGo/Wikimedia, private-network/SSRF blocked), tick the ones you like or let the VLM choose, then <strong>Distill</strong> them into a finished module to save. Requires <code>LCIM_WEB_SEARCH=1</code> on the server.</p><div class="info-tip">Modules only add prompt rules; they send no data anywhere and never change the source image.</div>`,
         },
     },
     theme: {
@@ -849,7 +871,7 @@ const FEATURE_INFO = {
         },
     },
 };
-const INFO_ORDER = ["editmode", "source", "prompt", "resolution", "speed", "mask", "sam", "brush", "offset", "denoise", "locks", "outpaint", "background", "album", "vlm", "forecast", "approval", "result", "export", "server", "remote", "theme", "appbg", "tips"];
+const INFO_ORDER = ["editmode", "source", "prompt", "resolution", "speed", "mask", "sam", "brush", "offset", "denoise", "locks", "outpaint", "background", "album", "library", "vlm", "forecast", "approval", "result", "export", "server", "remote", "theme", "appbg", "tips"];
 const INFO_GROUPS = {
     start: { vi: "Bắt đầu", en: "Getting started" },
     region: { vi: "Vùng chọn và khung", en: "Region and framing" },
@@ -1107,8 +1129,14 @@ function renderSettings() {
     if (multiPasteDialogToggle) multiPasteDialogToggle.checked = multiPasteOn;
     const batchStrategy = $("#set-batch-strategy");
     if (batchStrategy) batchStrategy.value = settings.batchStrategy || "sliding";
+    const batchModeSetting = $("#set-batch-mode");
+    if (batchModeSetting) batchModeSetting.value = settings.batchMode || "album";
     const batchWindow = $("#set-batch-window");
-    if (batchWindow) batchWindow.value = String(settings.batchWindow || 16);
+    if (batchWindow) batchWindow.value = String(settings.batchWindow || 2);
+    const feather = $("#set-feather");
+    if (feather) feather.value = settings.feather ?? 16;
+    const featherNumber = $("#set-feather-number");
+    if (featherNumber && document.activeElement !== featherNumber) featherNumber.value = settings.feather ?? 16;
     const batchPace = $("#set-batch-pace");
     if (batchPace) batchPace.value = settings.batchPace || "auto";
     $("#set-auto-review").checked = settings.autoReview;
@@ -1340,13 +1368,34 @@ function bindSettings() {
                 if (tab.busy) continue;
                 if (key === "batchStrategy") tab.batchStrategy = settings.batchStrategy;
                 if (key === "batchWindow") tab.batchWindow = settings.batchWindow;
+                if (key === "batchMode") {
+                    tab.batchMode = settings.batchMode;
+                    tab.batchWindow = settings.batchMode === "classic" ? 1 : settings.batchWindow;
+                }
             }
             save();
             renderAlbum();
+            syncBatchModeButtons();
         });
     batchSelect("#set-batch-strategy", "batchStrategy");
-    batchSelect("#set-batch-window", "batchWindow", value => Number(value) || 16);
+    batchSelect("#set-batch-window", "batchWindow", value => Number(value) || 2);
     batchSelect("#set-batch-pace", "batchPace");
+    batchSelect("#set-batch-mode", "batchMode");
+    const featherBind = (id, numberId) => {
+        const range = $(id);
+        const number = $(numberId);
+        const apply = value => {
+            const next = Math.max(0, Math.min(40, Math.round(Number(value) || 0)));
+            settings.feather = next;
+            if (range) range.value = next;
+            if (number && document.activeElement !== number) number.value = next;
+            saveSettings();
+        };
+        range?.addEventListener("input", event => { settings.feather = Number(event.target.value) || 0; if (number) number.value = settings.feather; saveSettings(); });
+        range?.addEventListener("change", event => apply(event.target.value));
+        number?.addEventListener("change", event => apply(event.target.value));
+    };
+    featherBind("#set-feather", "#set-feather-number");
     $("#set-denoise").addEventListener("input", event => {
         settings.denoise = Number(event.target.value);
         $("#set-denoise-number").value = settings.denoise;
@@ -1418,8 +1467,19 @@ function bindSettings() {
     $("#batch-window")?.addEventListener("change", event => {
         const tab = selected();
         if (!tab || tab.busy) return;
-        tab.batchWindow = Number(event.target.value) || 16;
+        tab.batchWindow = Number(event.target.value) || 2;
         save();
+        renderAlbum();
+    });
+    $("#batch-mode")?.addEventListener("click", event => {
+        const button = event.target.closest("[data-mode]");
+        if (!button) return;
+        const tab = selected();
+        if (!tab || tab.busy) return;
+        tab.batchMode = button.dataset.mode;
+        if (tab.batchMode === "classic") tab.batchWindow = 1;
+        save();
+        syncBatchModeButtons();
         renderAlbum();
     });
     $("#album-prev")?.addEventListener("click", () => {
@@ -1512,6 +1572,9 @@ function newTab() {
         batchPrompt: null, batchAvoid: null, batchResolution: null,
         outpaint: false, outpaintRatio: settings.outpaint, denoise: settings.denoise, structure: false, subject: false,
         vlmStrength: false, bgReplace: false, bgPrompt: "", protect: false,
+        lineGuide: Boolean(settings.lineGuide), lightLock: settings.lightLock !== false,
+        skinLock: settings.skinLock !== false, garmentLock: settings.garmentLock !== false,
+        modules: [...(settings.modules || [])],
         vlmRoles: settings.vlmRoles !== false,
         maskCanvas: null, maskCount: 0, maskHistory: [], maskRedo: [], maskView: null,
         maskTool: "move", maskQuickTools: false,
@@ -1521,8 +1584,9 @@ function newTab() {
         startedAt: 0, stage: "", percent: null, remaining: "", status: "Sẵn sàng", state: "Chưa có ảnh",
         // v1.0.6 Album Engine state. states/temps mirror tab.images one-to-one;
         // windowStart marks the first image not yet launched by the dispatcher.
-        states: [], temps: [], batchStrategy: settings.batchStrategy || "sliding",
-        batchWindow: settings.batchWindow || 16, windowStart: 0, albumePage: 0, globalHardStop: false };
+        states: [], temps: [], batchMode: settings.batchMode || "album",
+        batchStrategy: settings.batchStrategy || "sliding",
+        batchWindow: settings.batchWindow || 2, windowStart: 0, albumePage: 0, globalHardStop: false };
 }
 
 function selected() { return tabs.find(tab => tab.id === selectedId); }
@@ -1591,7 +1655,8 @@ function restore() {
                 sequenceJobs: (tab.sequenceJobs || []).filter(job => job.id), scheduling: false,
                 states, temps: (tab.temps || []).map(() => null),
                 batchStrategy: tab.batchStrategy || settings.batchStrategy || "sliding",
-                batchWindow: tab.batchWindow || settings.batchWindow || 16,
+                batchMode: tab.batchMode || settings.batchMode || "album",
+                batchWindow: tab.batchWindow || settings.batchWindow || 2,
                 windowStart: Math.max(0, states.indexOf("waiting")),
                 albumPage: 0,
                 globalHardStop: false,
@@ -1869,14 +1934,49 @@ function renderImages() {
     $("#image-list").hidden = tab.mode === "sequence" && tab.images.length > ALBUM_PAGE;
     $("#source-empty").hidden = tab.images.length > 0;
     $("#image-count").textContent = text(`${tab.images.length} ảnh`, `${tab.images.length} image${tab.images.length === 1 ? "" : "s"}`);
+    const clearSources = $("#clear-sources");
+    if (clearSources) clearSources.hidden = tab.images.length === 0 || tab.busy;
     $("#image-hint").hidden = tab.mode === "sequence";
     $("#image-hint").textContent = text("Ảnh đầu tiên quyết định kích thước kết quả. Các ảnh được phối hợp trong cùng một lần.", "The first image sets the output size. Images are combined in one edit.");
     $("#source-file").disabled = tab.busy;
     $("#source-paste").disabled = tab.busy;
+    if (clearSources) clearSources.disabled = tab.busy;
     renderCapacity();
     renderAlbum();
     renderMask();
     renderStatus();
+}
+
+/* ---------- Album panel (v1.0.6) ---------- */
+function syncBatchModeButtons() {
+    const tab = selected();
+    const mode = tab?.batchMode || "album";
+    document.querySelectorAll("#batch-mode [data-mode]").forEach(button => {
+        const on = button.dataset.mode === mode;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
+    });
+}
+
+function updateAlbumExplainer(tab) {
+    const box = $("#album-explainer");
+    if (!box) return;
+    const windowValue = tab.batchMode === "classic" ? 1 : (tab.batchWindow || 2);
+    let html;
+    if (tab.batchMode === "classic" || windowValue <= 1) {
+        html = text(
+            "<strong>Tuần tự</strong>: tải và chạy từng ảnh một (cửa sổ = 1). Chế độ ổn định nhất cho máy yếu. Cuốn chiếu và Từng đợt chỉ áp dụng khi Cửa sổ &gt; 1.",
+            "<strong>Classic</strong>: upload and run one image at a time (window = 1). The most stable mode for weak machines. Sliding and Wave only apply when Window &gt; 1.");
+    } else if (tab.batchStrategy === "wave") {
+        html = text(
+            `<strong>Từng đợt</strong>: chạy sạch cả đợt <strong>${windowValue}</strong> ảnh rồi mới sang đợt tiếp (để kiểm tra/tải từng đợt và giảm tải bộ nhớ). Chỉ áp dụng khi Cửa sổ &gt; 1.`,
+            `<strong>Wave</strong>: run a clean block of <strong>${windowValue}</strong> images, then start the next block (to check/download each block and lower memory). Only applies when Window &gt; 1.`);
+    } else {
+        html = text(
+            `<strong>Cuốn chiếu</strong>: giữ đầy <strong>${windowValue}</strong> slot liên tục; ảnh xong thì nạp ngay ảnh mới để chạy nhanh nhất. Chỉ áp dụng khi Cửa sổ &gt; 1.`,
+            `<strong>Sliding</strong>: keep <strong>${windowValue}</strong> slots full continuously; when one finishes the next starts at once for the fastest run. Only applies when Window &gt; 1.`);
+    }
+    box.innerHTML = html;
 }
 
 /* ---------- Album panel (v1.0.6) ---------- */
@@ -1900,7 +2000,14 @@ function renderAlbum() {
     const pageCount = Math.max(1, Math.ceil(total / ALBUM_PAGE));
     tab.albumPage = Math.min(Math.max(0, tab.albumPage || 0), pageCount - 1);
     $("#batch-strategy").value = tab.batchStrategy || "sliding";
-    $("#batch-window").value = String(tab.batchWindow || 16);
+    syncBatchModeButtons();
+    // Classic mode is a plain sequential run (window = 1); the strategy and
+    // window controls only matter when the window is above one.
+    const windowValue = tab.batchMode === "classic" ? 1 : (tab.batchWindow || 2);
+    $("#batch-window").value = String(windowValue);
+    $("#batch-window").disabled = tab.batchMode === "classic";
+    $("#batch-strategy").disabled = tab.batchMode === "classic" || windowValue <= 1;
+    updateAlbumExplainer(tab);
     const gate = $("#album-gate-warning");
     if (gate) {
         gate.hidden = !(total > 5 && settings.approve);
@@ -1910,8 +2017,8 @@ function renderAlbum() {
             : "";
     }
     const active = (tab.sequenceJobs || []).length;
-    $("#album-progress").textContent = text(`${done}/${total} xong · đang trong cửa sổ: ${active}/${tab.batchWindow || 16}`,
-        `${done}/${total} done · in window: ${active}/${tab.batchWindow || 16}`);
+    $("#album-progress").textContent = text(`${done}/${total} xong · đang trong cửa sổ: ${active}/${windowValue}`,
+        `${done}/${total} done · in window: ${active}/${windowValue}`);
     $("#album-page-label").textContent = text(`Trang ${tab.albumPage + 1}/${pageCount}`, `Page ${tab.albumPage + 1}/${pageCount}`);
     const warn = $("#reload-warn");
     if (warn) {
@@ -2538,6 +2645,33 @@ async function albumPut(tab, index, file) {
     });
 }
 
+/* Copy the picked File into an independent Blob first, then persist that Blob.
+   Android Chrome and Cốc Cốc revoke the original File handle a few minutes after
+   the picker closes; a raw File reference then fails to read on a later dispatch.
+   The Blob snapshot cannot be revoked, so the album stays runnable. */
+async function materializeAlbumFile(tab, index, file, image) {
+    let blob = file;
+    try {
+        if (typeof file.arrayBuffer === "function") {
+            const buffer = await file.arrayBuffer();
+            // A new File over the copied buffer is independent of the original
+            // File handle (Android can revoke it) and still carries a name.
+            blob = new File([buffer], file.name || `album-${index + 1}.png`,
+                { type: file.type || "image/png", lastModified: file.lastModified || Date.now() });
+        } else {
+            blob = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(new File([reader.result], file.name || `album-${index + 1}.png`,
+                    { type: file.type || "image/png" }));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsArrayBuffer(file);
+            });
+        }
+    } catch { blob = file; }
+    if (image) image.file = blob;
+    await albumPut(tab, index, blob).catch(() => {});
+}
+
 async function albumClearTab(tab) {
     try {
         const db = await maskDB();
@@ -2622,6 +2756,40 @@ async function albumRestoreFiles(tab) {
         }).catch(() => {});
     }));
     if (tab.id === selectedId) renderAlbum();
+}
+
+/* Clear every source image of the current tab: the row list, per-image state,
+   temp refs, the tab's album files in IndexedDB and the file picker. */
+function clearAllSources() {
+    const tab = selected();
+    if (!tab || tab.busy) return;
+    const count = tab.images.length;
+    if (!count) return;
+    tab.images.forEach(releaseImage);
+    tab.images = [];
+    tab.states = [];
+    tab.temps = [];
+    tab.windowStart = 0;
+    tab.reloadWarn = 0;
+    tab.albumPage = 0;
+    tab.result = null;
+    tab.results = [];
+    tab.resultIndex = null;
+    tab.before = null;
+    tab.overlay = null;
+    tab.edgeMap = null;
+    tab.maskCanvas = null;
+    tab.maskHistory = [];
+    tab.maskRedo = [];
+    tab.maskCount = 0;
+    tab.maskRevision = (tab.maskRevision || 0) + 1;
+    clearMaskDraftsForTab(tab);
+    albumClearTab(tab);
+    const input = $("#source-file");
+    if (input) input.value = "";
+    save();
+    render();
+    toast(text(`Đã xóa tất cả ${count} ảnh nguồn.`, `Cleared all ${count} source images.`));
 }
 
 function undoMask() {
@@ -2873,6 +3041,14 @@ function renderMaskSummary() {
     warning.textContent = warning.hidden ? "" : text("Không có mask và denoise dưới 50%: kết quả rất dễ gần như y nguyên ảnh gốc.", "No mask and denoise below 50%: the result will likely stay almost identical to the source.");
     $("#structure-lock").checked = Boolean(tab.structure);
     $("#subject-lock").checked = Boolean(tab.subject);
+    const lineGuide = $("#line-guide");
+    if (lineGuide) lineGuide.checked = Boolean(tab.lineGuide);
+    const lightLock = $("#light-lock");
+    if (lightLock) lightLock.checked = tab.lightLock !== false;
+    const skinLock = $("#skin-lock");
+    if (skinLock) skinLock.checked = tab.skinLock !== false;
+    const garmentLock = $("#garment-lock");
+    if (garmentLock) garmentLock.checked = tab.garmentLock !== false;
     $("#vlm-strength").checked = Boolean(tab.vlmStrength);
     $("#bg-replace").checked = Boolean(tab.bgReplace);
     $("#bg-prompt").value = tab.bgPrompt;
@@ -3480,13 +3656,16 @@ function renderStatus() {
     const hideProgress = Boolean(tab.progressHidden);
     // The Album Engine's two cancel buttons only exist in separate-edit mode;
     // Combine keeps the single Stop button so the old flow and tests stay intact.
+    // Hiding progress now also hides the Run button and both album cancel
+    // buttons, leaving only "Show progress" so the bar stays calm.
+    $("#run").hidden = hideProgress;
     $("#stop-run").hidden = !tab.busy || hideProgress || sequential;
     const skipButton = $("#skip-run");
-    if (skipButton) skipButton.hidden = !(tab.busy && sequential);
+    if (skipButton) skipButton.hidden = !(tab.busy && sequential && !hideProgress);
     const hardButton = $("#hard-stop");
     if (hardButton) {
-        hardButton.hidden = !(tab.busy && sequential);
-        if (hardButton.hidden) hardButton.textContent = text("⏹ DỪNG TẤT CẢ", "⏹ HARD STOP");
+        hardButton.hidden = !(tab.busy && sequential && !hideProgress);
+        if (hardButton.hidden) hardButton.textContent = text("DỪNG TẤT CẢ", "HARD STOP");
     }
     const progressToggle = $("#progress-toggle");
     progressToggle.hidden = !(tab.busy || tab.progressHidden);
@@ -3576,6 +3755,11 @@ function renderResult() {
     const downloadAll = $("#download-all");
     downloadAll.hidden = ready < 2;
     downloadAll.textContent = text(`Tải tất cả ${ready} ảnh về (ZIP)`, `Download all ${ready} images (ZIP)`);
+    const downloadAllPhotos = $("#download-all-photos");
+    if (downloadAllPhotos) {
+        downloadAllPhotos.hidden = ready < 2;
+        downloadAllPhotos.textContent = text(`Tải tất cả về Ảnh (Không nén ZIP)`, `Download all to Photos (no ZIP)`);
+    }
     const downloadAlbum = $("#download-album");
     if (downloadAlbum) {
         const inBatch = tab.mode === "sequence" && (tab.states || []).some(state => state === "done");
@@ -3590,6 +3774,7 @@ function renderResult() {
     }
     selectView(tab.view, true);
     renderSplit();
+    applyResultTransform(tab);
 }
 
 /* ---------- VLM reasoning ---------- */
@@ -3905,18 +4090,34 @@ function renderTraceRole(entry, plannerParsed, index = 0) {
 
 function renderVlmEmpty(tab, target) {
     const empty = $("#vlm-empty");
-    const strong = empty.querySelector("strong");
-    const note = empty.querySelector("span:last-child");
+    const strong = $("#vlm-empty-title") || empty.querySelector("strong");
+    const note = $("#vlm-empty-note") || empty.querySelector("span:last-child");
+    const nowButton = $("#vlm-analyze-now");
     const state = vlmState(tab);
     empty.dataset.state = state;
-    if (!vlmRolesOn(tab)) {
+    const direct = tab.editMode === "direct";
+    const rolesOn = vlmRolesOn(tab);
+    // "Analyze VLM now" is available whenever there is an image + prompt on an
+    // idle tab; it runs the 3 roles in place instead of leaving a blank box.
+    const canAnalyze = !tab.busy && tab.images.length > 0 &&
+        Boolean((tab.prompt || "").trim() || tab.bgReplace) && !direct;
+    if (nowButton) nowButton.hidden = !canAnalyze;
+    if (direct) {
+        strong.textContent = text("Đang ở chế độ Trực tiếp (D)", "Direct (D) mode is on");
+        note.textContent = text("Chế độ Trực tiếp bỏ qua VLM. Bấm “Phân tích VLM ngay” để chạy phân tích tại chỗ, hoặc chuyển sang Thủ công (M).",
+            "Direct mode skips VLM. Tap “Analyze VLM now” to run it here, or switch to Manual (M).");
+        return;
+    }
+    if (!rolesOn) {
         strong.textContent = text("3 vai VLM đang tắt", "The 3 VLM roles are off");
-        note.textContent = text("Qwen chỉ nhận prompt và các yêu cầu khác từ bạn. Dự đoán kết quả vẫn chạy ở thẻ phía trên khung prompt.", "Qwen receives only your prompt and other requirements. The forecast still runs in the card above the prompt.");
+        note.textContent = text("Qwen chỉ nhận prompt của bạn. Bấm “Phân tích VLM ngay” để chạy 3 vai cho lượt này; dự đoán kết quả vẫn chạy độc lập.",
+            "Qwen receives only your prompt. Tap “Analyze VLM now” to run the 3 roles for this run; the forecast stays independent.");
         return;
     }
     if (!target) {
         strong.textContent = text("Chưa có suy luận", "No reasoning yet");
-        note.textContent = text("Chạy một lượt chỉnh sửa để xem analyst, planner và critic cùng phân tích ảnh.", "Run an edit to see the analyst, planner and critic work through the image.");
+        note.textContent = text("Chạy một lượt hoặc bấm “Phân tích VLM ngay” để xem analyst, planner và critic cùng phân tích ảnh.",
+            "Run an edit or tap “Analyze VLM now” to see the analyst, planner and critic work through the image.");
         return;
     }
     const error = vlmErrors.get(target.id);
@@ -3932,8 +4133,48 @@ function renderVlmEmpty(tab, target) {
     }
     strong.textContent = text("Không có suy luận cho lượt này", "No reasoning for this run");
     note.textContent = serverConfig.vlm_enabled
-        ? text("VLM có thể đã bị bỏ qua do lỗi, quá thời gian hoặc lượt chạy cũ hơn lần khởi động ComfyUI gần nhất.", "The VLM may have been skipped by a failure, timeout, or a run older than the last ComfyUI restart.")
+        ? text("VLM có thể đã bị bỏ qua do lỗi, quá thời gian hoặc lượt chạy cũ hơn lần khởi động ComfyUI gần nhất. Bấm “Phân tích VLM ngay” để thử lại.",
+            "The VLM may have been skipped by a failure, timeout, or a run older than the last ComfyUI restart. Tap “Analyze VLM now” to retry.")
         : text("VLM đang tắt bằng LCIM_VLM_ENABLED=0.", "The VLM is disabled with LCIM_VLM_ENABLED=0.");
+}
+
+/* Run the 3 VLM roles in place from the reasoning sheet, so an empty panel is
+   never a dead end. It reuses the analyze route and the trace cache. */
+async function analyzeVlmNow() {
+    const tab = selected();
+    if (!tab || tab.busy || !tab.images.length) return;
+    const image = tab.images[0];
+    const button = $("#vlm-analyze-now");
+    if (!image.uploaded) {
+        try { await uploadImages([image]); } catch (error) { toast(text(`Tải ảnh lỗi: ${error.message}`, `Upload failed: ${error.message}`)); return; }
+    }
+    if (button) { button.disabled = true; button.textContent = text("Đang phân tích…", "Analyzing…"); }
+    try {
+        let overlay = null;
+        try { overlay = await maskOverlay(tab); } catch { overlay = null; }
+        const analysisId = crypto.randomUUID();
+        const data = await postMobile("vlm-analyze", {
+            image: overlay || image.uploaded,
+            prompt: tab.prompt.trim() || backgroundPrompt(tab),
+            options: jobOptions(tab),
+            analysis_id: analysisId,
+        });
+        if (data.trace) vlmCache.set(analysisId, { ...data.trace, prompt_id: data.trace.prompt_id || analysisId });
+        if (!Array.isArray(tab.traceTargets)) tab.traceTargets = [];
+        if (!tab.traceTargets.some(target => target.id === analysisId)) {
+            tab.traceTargets.push({ index: tab.traceTargets.length, id: analysisId });
+        }
+        tab.vlmTargetId = analysisId;
+        if (data.denoise) tab.denoise = Math.max(20, Math.min(100, Math.round(data.denoise * 100)));
+        save();
+        updateVlmState(tab);
+        renderVlmContent(true);
+        toast(text("Đã phân tích VLM cho lượt này.", "VLM analysis finished for this run."));
+    } catch (error) {
+        toast(text(`Không phân tích được: ${error.message}`, `Could not analyze: ${error.message}`));
+    } finally {
+        if (button) { button.disabled = false; button.textContent = text("Phân tích VLM ngay", "Analyze VLM now"); }
+    }
 }
 
 function openDetailsByKey(cards, openKeys, compact) {
@@ -4043,6 +4284,10 @@ function openVlm() {
     renderVlmContent(true);
     const dialog = $("#vlm-dialog");
     if (!dialog.open) dialog.showModal();
+    // If the client cache is empty (fresh reload, or a run made on another
+    // device), pull the saved trace from the server instead of showing a blank
+    // panel. watchTraces keeps polling while the run is active.
+    if (traceTargets(tab).length) refreshTraces(tab).catch(() => null);
     watchTraces(tab, 250);
 }
 
@@ -4172,6 +4417,10 @@ function jobOptions(tab) {
         user_prompt: tab.prompt.trim(),
         mode: tab.outpaint ? "outpaint" : maskDirty(tab) ? (tab.protect ? "protect" : "inpaint") : "",
         structure: Boolean(tab.structure), subject: Boolean(tab.subject),
+        line_guide: Boolean(tab.lineGuide),
+        light_lock: tab.lightLock !== false, skin_lock: tab.skinLock !== false,
+        garment_lock: tab.garmentLock !== false,
+        modules: Array.isArray(tab.modules) ? [...tab.modules] : [],
         background: tab.bgReplace ? tab.bgPrompt.trim() : "",
         painted: maskDirty(tab),
     };
@@ -4192,6 +4441,10 @@ function composeClientPrompt(tab) {
     if (tab.outpaint) parts.push("Fill only the newly extended border. Continue the scene, match the light direction, perspective, grain and colours.");
     if (tab.bgReplace && tab.bgPrompt.trim()) parts.push(`Replace the background with: ${tab.bgPrompt.trim()}. Keep the subject, its edges and lighting natural.`);
     if (tab.structure) parts.push("Lock the subject's pose, silhouette, camera angle and layout to the source image.");
+    if (tab.lineGuide) parts.push("Follow a structural line blueprint: keep anatomical proportions, contour lines, garment seams and object outlines locked to the source image.");
+    if (tab.lightLock !== false) parts.push("Preserve dark low-key ambient lighting; do NOT brighten the scene or turn a dark room into daylight.");
+    if (tab.skinLock !== false) parts.push("Keep the exact original skin tone; no pink, yellow or tan shift.");
+    if (tab.garmentLock !== false) parts.push("Preserve stockings/hosiery and all unmentioned garments and accessories intact.");
     if (tab.subject) parts.push("Preserve the subject's face identity, product label, logo and fine texture.");
     if (tab.avoid.trim()) parts.push(`Do not include: ${tab.avoid.trim()}.`);
     parts.push("Apply the requested change clearly and visibly. Do not return the source image unchanged.");
@@ -4267,13 +4520,20 @@ async function prepareImage(tab) {
         }
         maskContext.putImageData(target, 0, 0);
         if (hasMask) {
-            // Feather the painted edge a few pixels so the regenerated area
-            // blends into the untouched pixels instead of leaving a hard seam.
+            // Feather the painted edge so the regenerated area blends into the
+            // untouched pixels instead of leaving a hard seam. The blur scales
+            // with the image (12–20 px on a typical 768–1024 px edit) and the
+            // user's feather slider (settings.feather, default 16) tunes it.
+            const scaled = Math.round(Math.min(targetWidth, targetHeight) * 0.018);
+            const autoBlur = Math.max(12, Math.min(20, scaled || 12));
+            const userFeather = Number(settings.feather);
+            const radius = Number.isFinite(userFeather) && userFeather > 0
+                ? Math.max(0, Math.min(40, userFeather)) : autoBlur;
             const softened = document.createElement("canvas");
             softened.width = maskCanvas.width;
             softened.height = maskCanvas.height;
             const softenedContext = softened.getContext("2d");
-            softenedContext.filter = "blur(3px)";
+            softenedContext.filter = `blur(${radius}px)`;
             softenedContext.drawImage(maskCanvas, 0, 0);
             maskContext.clearRect(0, 0, targetWidth, targetHeight);
             maskContext.drawImage(softened, 0, 0);
@@ -4341,14 +4601,37 @@ async function uploadImages(images) {
 }
 
 async function upload(file, prefix = "editor", signal = null) {
-    const extension = (file.name.split(".").pop() || "png").replace(/[^a-z0-9]/gi, "").toLowerCase() || "png";
-    const unique = new File([file], `${prefix}-${crypto.randomUUID()}.${extension}`, { type: file.type });
-    const form = new FormData();
-    form.append("image", unique);
-    form.append("type", "input");
-    await pacerWait("upload");
-    const data = await responseJSON(await fetch("/upload/image", { method: "POST", body: form, signal }));
-    return data.subfolder ? `${data.subfolder}/${data.name}` : data.name;
+    const sourceName = (file && file.name) || "image.png";
+    const extension = (sourceName.split(".").pop() || "png").replace(/[^a-z0-9]/gi, "").toLowerCase() || "png";
+    const unique = new File([file], `${prefix}-${crypto.randomUUID()}.${extension}`, { type: (file && file.type) || "image/png" });
+    // Uploads are serialized by the caller (one image at a time) and retried up
+    // to three times with backoff 1.5s → 3s → 5s on a network failure or a
+    // transient HTTP 429/502/503, so a busy phone link does not drop the album.
+    const backoff = [1500, 3000, 5000];
+    let lastError = null;
+    for (let attempt = 0; attempt <= backoff.length; attempt++) {
+        const form = new FormData();
+        form.append("image", unique);
+        form.append("type", "input");
+        await pacerWait("upload");
+        try {
+            const response = await fetch("/upload/image", { method: "POST", body: form, signal });
+            if (response.ok) {
+                const data = await response.json();
+                return data.subfolder ? `${data.subfolder}/${data.name}` : data.name;
+            }
+            if (![429, 502, 503].includes(response.status) || attempt === backoff.length) {
+                throw new Error(`upload failed: HTTP ${response.status}`);
+            }
+            lastError = new Error(`HTTP ${response.status}`);
+        } catch (error) {
+            if (error.name === "AbortError") throw error;
+            if (attempt === backoff.length) throw error;
+            lastError = error;
+        }
+        await new Promise(resolve => setTimeout(resolve, backoff[attempt]));
+    }
+    throw lastError || new Error("upload failed");
 }
 
 /* ---------- Two-lane pacer (v1.0.6) ----------
@@ -4439,6 +4722,17 @@ async function buildGraph(tab, images, groups, seed, prepared = null) {
         graph["5"].inputs[`images.image_${index + 2}`] = [node, 0];
         if (chunk.length > 1) positives.push(`Image ${index + 2} is a contact sheet with labeled tiles: ${chunk.map(item => item.label).join(", ")}.`);
         else positives.push(`Image ${index + 2} is ${chunk[0].label}.`);
+    }
+    if (tab.lineGuide) {
+        // Structural line blueprint: a real Canny edge map of the prepared image
+        // is fed to the Qwen encoder as another reference image. This keeps the
+        // anatomy and garment contours locked WITHOUT touching the broken
+        // QwenImageDiffsynthControlnet node (controlnet_ready is still false).
+        const slot = 2 + chunks.length;
+        graph["40"] = { class_type: "Canny", inputs: {
+            image: ["4", 0], low_threshold: 0.4, high_threshold: 0.8 } };
+        graph["5"].inputs[`images.image_${slot}`] = ["40", 0];
+        positives.push(`Image ${slot} is a Canny edge blueprint of the source; use it only to keep anatomical proportions, contour lines, garment seams and object outlines locked — do not render the edges as a literal overlay.`);
     }
     graph["5"].inputs.prompt = positives.join("\n\n") + (negatives.length
         ? `\n\nImportant constraints: Do not include or introduce: ${negatives.join("; ")}. Preserve all unrelated details.` : "");
@@ -4548,12 +4842,22 @@ async function submit(tab) {
             try {
                 let overlay = null;
                 try { overlay = await maskOverlay(tab); } catch { overlay = null; }
+                const autoAnalysisId = crypto.randomUUID();
                 const tuned = await postMobile("vlm-autotune", {
                     image: overlay || tab.images[0].uploaded,
                     prompt: tab.prompt.trim() || backgroundPrompt(tab),
                     options: jobOptions(tab),
+                    analysis_id: autoAnalysisId,
                 });
                 if (tuned.available) {
+                    if (tuned.trace) {
+                        vlmCache.set(autoAnalysisId, { ...tuned.trace, prompt_id: tuned.trace.prompt_id || autoAnalysisId });
+                        if (!Array.isArray(tab.traceTargets)) tab.traceTargets = [];
+                        if (!tab.traceTargets.some(target => target.id === autoAnalysisId)) {
+                            tab.traceTargets.push({ index: tab.traceTargets.length, id: autoAnalysisId });
+                        }
+                        tab.vlmTargetId = autoAnalysisId;
+                    }
                     if (tuned.denoise) tab.denoise = Math.max(20, Math.min(100, Math.round(tuned.denoise * 100)));
                     if (tuned.resolution) tab.resolution = tuned.resolution;
                     if (tuned.speed && tab.speed !== "max") tab.speed = tuned.speed;
@@ -4686,15 +4990,18 @@ async function runCombine(tab, analysis) {
 async function dispatch(tab, analysis = null) {
     if (tab.scheduling) return;
     tab.scheduling = true;
+    // Classic mode keeps a single job in flight (window = 1) and skips the
+    // complex window splitter entirely; Album mode honours the chosen window.
+    const windowSize = tab.batchMode === "classic" ? 1 : Math.max(1, tab.batchWindow || 2);
     try {
-        if (tab.batchStrategy === "wave") {
+        if (tab.batchStrategy === "wave" && windowSize > 1) {
             // Wave drains a block before the next: with a block still in flight
             // there is nothing to launch yet.
             if (tab.sequenceJobs.length) return;
             // If an entire block failed synchronously there is no in-flight job
             // to re-trigger the dispatcher, so keep launching until one sticks.
             while (tab.busy && !tab.globalHardStop && tab.windowStart < tab.totalRounds) {
-                const end = Math.min(tab.totalRounds, tab.windowStart + tab.batchWindow);
+                const end = Math.min(tab.totalRounds, tab.windowStart + windowSize);
                 for (let index = tab.windowStart; index < end && tab.busy && !tab.globalHardStop; index++) {
                     tab.windowStart = index + 1;
                     await launchBatchJob(tab, index, analysis);
@@ -4702,7 +5009,7 @@ async function dispatch(tab, analysis = null) {
                 if (tab.sequenceJobs.length) break;
             }
         } else {
-            while (tab.busy && !tab.globalHardStop && tab.sequenceJobs.length < tab.batchWindow && tab.windowStart < tab.totalRounds) {
+            while (tab.busy && !tab.globalHardStop && tab.sequenceJobs.length < windowSize && tab.windowStart < tab.totalRounds) {
                 const index = tab.windowStart++;
                 await launchBatchJob(tab, index, analysis);
             }
@@ -4763,6 +5070,8 @@ async function launchBatchJob(tab, index, analysis) {
 function newTabFields(tab) {
     return { outpaint: false, outpaintRatio: settings.outpaint, denoise: tab.denoise, structure: tab.structure, speed: tab.speed,
         subject: tab.subject, vlmStrength: tab.vlmStrength, vlmRoles: tab.vlmRoles !== false,
+        lineGuide: tab.lineGuide, lightLock: tab.lightLock, skinLock: tab.skinLock, garmentLock: tab.garmentLock,
+        modules: Array.isArray(tab.modules) ? [...tab.modules] : [],
         bgReplace: tab.bgReplace, bgPrompt: tab.bgPrompt,
         protect: false, mode: tab.mode, prompt: tab.prompt, avoid: tab.avoid, resolution: tab.resolution };
 }
@@ -4881,7 +5190,7 @@ async function hardStopAlbum(button) {
                 if (Date.now() - hardStopArmedAt >= 2000) {
                     hardStopArmedAt = 0;
                     button.dataset.armed = "false";
-                    button.textContent = text("⏹ DỪNG TẤT CẢ", "⏹ HARD STOP");
+                    button.textContent = text("DỪNG TẤT CẢ", "HARD STOP");
                 }
             }, 2100);
         }
@@ -5338,6 +5647,57 @@ async function downloadAllResults(onlyBatch = false) {
     }
 }
 
+/* Save each result straight to the Android Photos / gallery without building a
+   ZIP: fetch → Blob with the auth header, click a per-image <a download> 400 ms
+   apart so the OS registers each one, then offer navigator.share when the
+   browser supports sharing files. */
+async function downloadAllPhotos() {
+    const tab = selected();
+    const results = (tab?.results || []).filter(result => result?.url && !result.error);
+    if (results.length < 2) return;
+    const button = $("#download-all-photos");
+    if (button) { button.disabled = true; button.textContent = text("Đang lưu ảnh…", "Saving images…"); }
+    const files = [];
+    try {
+        for (let index = 0; index < results.length; index++) {
+            const url = results[index].displayUrl || results[index].url;
+            let response;
+            try {
+                response = await fetch(withToken(url), { cache: "no-store", headers: authHeaders() });
+                if (!response.ok && effectiveToken()) {
+                    // Retry without the header in case the route only accepts ?token=
+                    response = await fetch(withToken(url), { cache: "no-store" });
+                }
+            } catch { continue; }
+            if (!response.ok) continue;
+            const blob = await response.blob();
+            const extension = (results[index].filename?.match(/\.[a-z0-9]+$/i) || [".png"])[0];
+            const name = `echapic-${String(index + 1).padStart(3, "0")}${extension}`;
+            const file = new File([blob], name, { type: blob.type || "image/png" });
+            files.push(file);
+            const href = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = href;
+            anchor.download = name;
+            document.body.append(anchor);
+            anchor.click();
+            anchor.remove();
+            setTimeout(() => URL.revokeObjectURL(href), 60000);
+            if (index < results.length - 1) await new Promise(resolve => setTimeout(resolve, 400));
+        }
+        if (files.length && navigator.canShare && navigator.canShare({ files })) {
+            try { await navigator.share({ files, title: "Echapic Art" }); } catch { /* user cancelled */ }
+        }
+        toast(files.length
+            ? text(`Đã gửi ${files.length} ảnh về Thư viện Ảnh (không nén ZIP).`, `Sent ${files.length} images to your photo library (no ZIP).`)
+            : text("Không lưu được ảnh nào.", "No images could be saved."));
+    } catch (error) {
+        toast(text(`Không lưu được ảnh: ${error.message}`, `Could not save images: ${error.message}`));
+    } finally {
+        if (button) { button.disabled = false; button.textContent = text("Tải tất cả về Ảnh (Không nén ZIP)", "Download all to Photos (no ZIP)"); }
+    }
+}
+
 async function downloadConverted(format, quality) {
     const tab = selected();
     if (!tab?.result) return;
@@ -5394,6 +5754,7 @@ function render() {
     $("#source-message").textContent = "";
     document.body.classList.toggle("has-result", Boolean(tab.result));
     renderImages();
+    syncActiveModules(tab);
     document.querySelectorAll(".mode-option").forEach(button => {
         const active = button.dataset.mode === tab.mode;
         button.classList.toggle("active", active);
@@ -5485,7 +5846,11 @@ function albumAddFiles(tab, files) {
         tab.images.push(image);
         tab.states[index] = "waiting";
         tab.temps[index] = { prepared: null, mask: null };
-        albumPut(tab, index, file).catch(() => {});
+        // Read the File into its own backing Blob before the album keeps it:
+        // Android Chrome / Cốc Cốc can revoke the original File handle a few
+        // minutes after the picker closes, so the IndexedDB copy must not depend
+        // on it. Until the copy lands the dispatcher reads the IndexedDB file.
+        materializeAlbumFile(tab, index, file, image);
         albumThumb(file).then(url => {
             image.thumb = url;
             if (tab.id === selectedId && tab.albumPage === Math.floor(index / ALBUM_PAGE)) renderAlbum();
@@ -5654,6 +6019,10 @@ async function refineResult(tab, result, sourceUrl) {
                     out[i + 3] = 255;
                 }
             }
+            // Boundary-Ring CIELAB harmonization: sample a ~20 px ring just
+            // outside the mask on the original and pull the inside region's L*,
+            // a*, b* toward it so skin/background around the seam matches.
+            harmonizeBoundaryRing(original, out, maskData, width, height, 20);
             ctx.putImageData(target, 0, 0);
         }
         if (settings.colorLock) matchPalette(sourceCanvas, ctx, width, height);
@@ -5670,6 +6039,84 @@ async function refineResult(tab, result, sourceUrl) {
         resultBitmap.close?.();
     } catch { /* keep the raw result when the browser refuses a canvas read */ }
     return result;
+}
+
+/* Boundary-Ring CIELAB Harmonization (v1.0.7).
+   Samples a band ~`ring` px wide just OUTSIDE the mask on the original image and
+   measures the generated pixels on the inner boundary, then shifts the inside
+   region's L*, a*, b* by the difference (clamped) so the seam has no visible
+   colour/lighting step against surrounding skin or background. Returns true
+   when it changed pixels. */
+function harmonizeBoundaryRing(sourceData, output, maskData, width, height, ring) {
+    const n = width * height;
+    if (n > 4200000) return false;
+    const inside = new Uint8Array(n);
+    let insideCount = 0;
+    for (let i = 0; i < n; i++) {
+        if (maskData[i * 4 + 3] >= 96) { inside[i] = 1; insideCount++; }
+    }
+    if (!insideCount || insideCount > n * 0.9) return false;
+    const r = Math.max(2, Math.min(20, Math.round(ring) || 20));
+    // Separable dilation of the inside mask by r: gives inside ∪ ring.
+    const horizontal = new Uint8Array(n);
+    for (let y = 0; y < height; y++) {
+        const row = y * width;
+        for (let x = 0; x < width; x++) {
+            let on = 0;
+            const lo = Math.max(0, x - r), hi = Math.min(width - 1, x + r);
+            for (let k = lo; k <= hi; k++) { if (inside[row + k]) { on = 1; break; } }
+            horizontal[row + x] = on;
+        }
+    }
+    const dilated = new Uint8Array(n);
+    for (let x = 0; x < width; x++) {
+        for (let y = 0; y < height; y++) {
+            let on = 0;
+            const lo = Math.max(0, y - r), hi = Math.min(height - 1, y + r);
+            for (let k = lo; k <= hi; k++) { if (horizontal[k * width + x]) { on = 1; break; } }
+            dilated[y * width + x] = on;
+        }
+    }
+    const lab = [0, 0, 0];
+    let rl = 0, ra = 0, rb = 0, rc = 0;
+    for (let i = 0; i < n; i++) {
+        if (dilated[i] && !inside[i]) {
+            const o = i * 4;
+            rgbToLab(sourceData[o], sourceData[o + 1], sourceData[o + 2], lab);
+            rl += lab[0]; ra += lab[1]; rb += lab[2]; rc++;
+        }
+    }
+    if (rc < 16) return false;
+    rl /= rc; ra /= rc; rb /= rc;
+    // Inner boundary = inside pixels with an outside neighbour (3×3).
+    let il = 0, ia = 0, ib = 0, ic = 0;
+    for (let y = 1; y < height - 1; y++) {
+        for (let x = 1; x < width - 1; x++) {
+            const i = y * width + x;
+            if (!inside[i]) continue;
+            if (inside[i - 1] && inside[i + 1] && inside[i - width] && inside[i + width]) continue;
+            const o = i * 4;
+            rgbToLab(output[o], output[o + 1], output[o + 2], lab);
+            il += lab[0]; ia += lab[1]; ib += lab[2]; ic++;
+        }
+    }
+    if (ic < 8) return false;
+    il /= ic; ia /= ic; ib /= ic;
+    const dL = Math.max(-10, Math.min(10, rl - il));
+    const da = Math.max(-6, Math.min(6, ra - ia));
+    const db = Math.max(-6, Math.min(6, rb - ib));
+    if (Math.abs(dL) < 0.6 && Math.abs(da) < 0.6 && Math.abs(db) < 0.6) return false;
+    const rgb = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+        if (!inside[i]) continue;
+        const o = i * 4;
+        rgbToLab(output[o], output[o + 1], output[o + 2], lab);
+        labToRgb(lab[0] + dL, lab[1] + da, lab[2] + db, rgb);
+        output[o] = rgb[0];
+        output[o + 1] = rgb[1];
+        output[o + 2] = rgb[2];
+    }
+    return true;
 }
 
 /* Split before/after slider. */
@@ -5704,6 +6151,104 @@ function bindSplit() {
         render();
         save();
     });
+}
+
+/* ---------- Result zoom & pan (v1.0.7) ----------
+   One transform on #result-canvas drives the After image, the Before image and
+   the Split comparison together. Wheel/buttons zoom, one-finger drag pans when
+   zoomed, two-finger pinch zooms, double-tap resets. */
+function resultViewState(tab) {
+    if (!tab) return { scale: 1, x: 0, y: 0 };
+    if (!tab.resultView || typeof tab.resultView !== "object") tab.resultView = { scale: 1, x: 0, y: 0 };
+    return tab.resultView;
+}
+function applyResultTransform(tab = selected()) {
+    const host = $("#result-canvas");
+    if (!host || !tab) return;
+    const view = resultViewState(tab);
+    view.scale = Math.max(1, Math.min(6, Number(view.scale) || 1));
+    if (view.scale <= 1) { view.x = 0; view.y = 0; }
+    host.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+}
+function zoomResultBy(factor, originX, originY) {
+    const tab = selected();
+    if (!tab?.result) return;
+    const view = resultViewState(tab);
+    const frame = $("#result-frame");
+    const rect = frame?.getBoundingClientRect();
+    const cx = rect ? (originX ?? rect.left + rect.width / 2) - (rect.left + rect.width / 2) : 0;
+    const cy = rect ? (originY ?? rect.top + rect.height / 2) - (rect.top + rect.height / 2) : 0;
+    const next = Math.max(1, Math.min(6, view.scale * factor));
+    // Keep the point under the finger/cursor roughly fixed while zooming.
+    const ratio = next / view.scale;
+    view.x = cx - (cx - view.x) * ratio;
+    view.y = cy - (cy - view.y) * ratio;
+    view.scale = next;
+    if (next <= 1) { view.x = 0; view.y = 0; }
+    applyResultTransform(tab);
+}
+function resetResultZoom() {
+    const tab = selected();
+    if (!tab) return;
+    tab.resultView = { scale: 1, x: 0, y: 0 };
+    applyResultTransform(tab);
+    save();
+}
+function bindResultZoom() {
+    const frame = $("#result-frame");
+    if (!frame) return;
+    const pointers = new Map();
+    let startDist = 0;
+    let startScale = 1;
+    let lastTap = 0;
+    const distance = () => {
+        const pts = [...pointers.values()];
+        return pts.length < 2 ? 0 : Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+    frame.addEventListener("pointerdown", event => {
+        const tab = selected();
+        if (!tab?.result || event.target.closest("input,button")) return;
+        frame.setPointerCapture?.(event.pointerId);
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, sx: event.clientX, sy: event.clientY });
+        if (pointers.size === 2) { startDist = distance(); startScale = resultViewState(tab).scale; }
+        if (event.pointerType === "touch") {
+            const now = Date.now();
+            if (now - lastTap < 300) { resetResultZoom(); pointers.clear(); }
+            lastTap = now;
+        }
+    });
+    frame.addEventListener("pointermove", event => {
+        const tab = selected();
+        if (!tab?.result || !pointers.has(event.pointerId)) return;
+        const point = pointers.get(event.pointerId);
+        const prev = point.x;
+        const prevY = point.y;
+        point.x = event.clientX;
+        point.y = event.clientY;
+        const view = resultViewState(tab);
+        if (pointers.size === 2 && startDist > 0) {
+            const next = Math.max(1, Math.min(6, startScale * (distance() / startDist)));
+            view.scale = next;
+            applyResultTransform(tab);
+        } else if (pointers.size === 1 && view.scale > 1) {
+            view.x += point.x - prev;
+            view.y += point.y - prevY;
+            applyResultTransform(tab);
+        }
+        if (event.cancelable) event.preventDefault();
+    }, { passive: false });
+    const release = event => {
+        pointers.delete(event.pointerId);
+        if (pointers.size < 2) startDist = 0;
+        if (pointers.size === 0) save();
+    };
+    frame.addEventListener("pointerup", release);
+    frame.addEventListener("pointercancel", release);
+    frame.addEventListener("wheel", event => {
+        if (!selected()?.result) return;
+        event.preventDefault();
+        zoomResultBy(event.deltaY < 0 ? 1.12 : 0.9, event.clientX, event.clientY);
+    }, { passive: false });
 }
 
 /* SAM tap-to-mask and BiRefNet cutout via the local tools routes. */
@@ -6016,6 +6561,7 @@ $("#source-file").addEventListener("change", event => {
     addImages(event.target.files);
     event.target.value = "";
 });
+$("#clear-sources").addEventListener("click", clearAllSources);
 $("#source-empty").addEventListener("click", () => $("#source-file").click());
 $("#source-empty").addEventListener("keydown", event => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -6595,6 +7141,7 @@ document.querySelectorAll(".compare button").forEach(button =>
     button.addEventListener("click", () => selectView(button.dataset.view)));
 $("#vlm-open").addEventListener("click", openVlm);
 $("#vlm-open-result").addEventListener("click", openVlm);
+$("#vlm-analyze-now").addEventListener("click", analyzeVlmNow);
 $("#vlm-close").addEventListener("click", closeVlm);
 $("#vlm-copy").addEventListener("click", copyFinalPrompt);
 $("#vlm-dialog").addEventListener("close", () => {
@@ -6677,6 +7224,7 @@ $("#download").addEventListener("click", event => {
 });
 $("#download-all").addEventListener("click", () => downloadAllResults(false));
 $("#download-album")?.addEventListener("click", () => downloadAllResults(true));
+$("#download-all-photos")?.addEventListener("click", downloadAllPhotos);
 $("#image-viewer-close").addEventListener("click", closeImageViewer);
 $("#image-viewer").addEventListener("click", event => {
     if (event.target === $("#image-viewer")) closeImageViewer();
@@ -6891,6 +7439,10 @@ async function deleteInputs(images) {
 function bindV103() {
     installNetworkAudit();
     bindSplit();
+    bindResultZoom();
+    $("#result-zoom-in")?.addEventListener("click", () => zoomResultBy(1.25));
+    $("#result-zoom-out")?.addEventListener("click", () => zoomResultBy(0.8));
+    $("#result-zoom-reset")?.addEventListener("click", resetResultZoom);
     $("#set-tier")?.addEventListener("change", event => {
         settings.hardwareTier = event.target.value;
         if (event.target.value === "auto") settings.tierApplied = false;
@@ -7615,6 +8167,459 @@ function bindSecurity() {
     });
 }
 
+/* ===================================================================== */
+/* v1.0.7: Prompt & knowledge library UI + opt-in web reference harvester */
+/* ===================================================================== */
+const libraryState = { data: null, moduleDraft: null, groupDraft: null, harvest: [] };
+
+function moduleCategoryName(id) {
+    const cat = (libraryState.data?.categories || []).find(item => item.id === id);
+    return cat ? (cat.name?.[language] || cat.name?.en || id) : id;
+}
+
+async function libraryFetch(path, body) {
+    const response = await fetch(`/mobile/${path}${body ? "" : ""}`, body
+        ? { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) }
+        : { cache: "no-store", headers: authHeaders() });
+    return responseJSON(response);
+}
+
+async function loadLibrary(force = false) {
+    if (libraryState.data && !force) return libraryState.data;
+    try {
+        const response = await fetch("/mobile/library", { cache: "no-store", headers: authHeaders() });
+        libraryState.data = await responseJSON(response);
+    } catch (error) {
+        libraryState.data = { categories: [], modules: [], groups: [], web_enabled: false };
+        $("#library-status").textContent = text(`Không tải được thư viện: ${error.message}`, `Could not load the library: ${error.message}`);
+    }
+    return libraryState.data;
+}
+
+function openLibrary() {
+    const dialog = $("#library-dialog");
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    $("#library-open").setAttribute("aria-expanded", "true");
+    loadLibrary(true).then(() => {
+        renderLibrary();
+        $("#library-harvest").disabled = !libraryState.data?.web_enabled;
+        $("#library-harvest").title = libraryState.data?.web_enabled
+            ? "" : text("Bật LCIM_WEB_SEARCH=1 trên server để dùng tác vụ này.", "Set LCIM_WEB_SEARCH=1 on the server to use this task.");
+    });
+}
+
+function closeLibrary() {
+    const dialog = $("#library-dialog");
+    if (dialog?.open) dialog.close();
+    $("#library-open").setAttribute("aria-expanded", "false");
+}
+
+function moduleSelected(id) {
+    const tab = selected();
+    return Boolean(tab && Array.isArray(tab.modules) && tab.modules.includes(id));
+}
+
+function toggleModuleSelection(id) {
+    const tab = selected();
+    if (!tab || tab.busy) return;
+    if (!Array.isArray(tab.modules)) tab.modules = [];
+    if (tab.modules.includes(id)) tab.modules = tab.modules.filter(item => item !== id);
+    else tab.modules.push(id);
+    save();
+    renderLibrary();
+    syncActiveModules(tab);
+    scheduleForecast();
+}
+
+function syncActiveModules(tab = selected()) {
+    const host = $("#active-module-list");
+    const wrap = $("#active-modules");
+    if (!host || !wrap) return;
+    const ids = Array.isArray(tab?.modules) ? tab.modules : [];
+    const modules = (libraryState.data?.modules || []).filter(module => ids.includes(module.id));
+    wrap.hidden = modules.length === 0;
+    if (!modules.length) { host.replaceChildren(); return; }
+    host.replaceChildren(...modules.map(module => {
+        const chip = document.createElement("span");
+        chip.className = "active-module-chip";
+        chip.textContent = module.name;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "active-module-remove";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", text("Bỏ module", "Remove module"));
+        remove.addEventListener("click", () => toggleModuleSelection(module.id));
+        chip.append(remove);
+        return chip;
+    }));
+}
+
+function renderLibrary() {
+    const data = libraryState.data;
+    if (!data) return;
+    $("#library-status").textContent = text(
+        `${data.modules.length} module · ${data.groups.length} nhóm${data.web_enabled ? " · Học từ Internet đang bật" : " · Học từ Internet đang tắt"}`,
+        `${data.modules.length} modules · ${data.groups.length} groups${data.web_enabled ? " · web learning on" : " · web learning off"}`);
+    // Groups
+    const groupsHost = $("#library-groups");
+    groupsHost.replaceChildren();
+    if (data.groups.length) {
+        const heading = document.createElement("h3");
+        heading.className = "library-heading";
+        heading.textContent = text("Nhóm thư viện", "Library groups");
+        groupsHost.append(heading);
+        const row = document.createElement("div");
+        row.className = "library-group-row";
+        for (const group of data.groups) {
+            const card = document.createElement("div");
+            card.className = "library-group";
+            const name = document.createElement("strong");
+            name.textContent = group.name;
+            const meta = document.createElement("small");
+            meta.textContent = text(`${group.module_ids.length} module`, `${group.module_ids.length} modules`);
+            const apply = document.createElement("button");
+            apply.type = "button";
+            apply.className = "action";
+            apply.textContent = text("Áp dụng nhóm", "Apply group");
+            apply.addEventListener("click", () => {
+                const tab = selected();
+                if (!tab || tab.busy) return;
+                tab.modules = [...new Set(group.module_ids)];
+                save();
+                renderLibrary();
+                syncActiveModules(tab);
+                scheduleForecast();
+                toast(text(`Đã áp dụng nhóm “${group.name}”.`, `Applied group “${group.name}”.`));
+            });
+            const edit = document.createElement("button");
+            edit.type = "button";
+            edit.className = "action subtle";
+            edit.textContent = text("Sửa", "Edit");
+            edit.addEventListener("click", () => openGroupEditor(group));
+            card.append(name, meta, apply, edit);
+            row.append(card);
+        }
+        groupsHost.append(row);
+    }
+    // Modules by category
+    const catHost = $("#library-categories");
+    catHost.replaceChildren();
+    for (const category of data.categories) {
+        const modules = data.modules.filter(module => module.category === category.id);
+        if (!modules.length) continue;
+        const section = document.createElement("section");
+        section.className = "library-category";
+        const heading = document.createElement("h3");
+        heading.className = "library-heading";
+        heading.textContent = category.name?.[language] || category.name?.en || category.id;
+        section.append(heading);
+        const grid = document.createElement("div");
+        grid.className = "library-grid";
+        for (const module of modules) {
+            const card = document.createElement("div");
+            card.className = "library-module" + (moduleSelected(module.id) ? " selected" : "");
+            const title = document.createElement("strong");
+            title.textContent = module.name;
+            const spec = document.createElement("small");
+            spec.textContent = module.visual_spec || "";
+            const actions = document.createElement("div");
+            actions.className = "library-module-actions";
+            const toggle = document.createElement("button");
+            toggle.type = "button";
+            toggle.className = moduleSelected(module.id) ? "action" : "run";
+            toggle.textContent = moduleSelected(module.id) ? text("Đang dùng ✓", "In use ✓") : text("Dùng", "Use");
+            toggle.addEventListener("click", () => toggleModuleSelection(module.id));
+            const edit = document.createElement("button");
+            edit.type = "button";
+            edit.className = "action subtle";
+            edit.textContent = text("Sửa", "Edit");
+            edit.addEventListener("click", () => openModuleEditor(module));
+            actions.append(toggle, edit);
+            card.append(title, spec, actions);
+            grid.append(card);
+        }
+        section.append(grid);
+        catHost.append(section);
+    }
+}
+
+function openModuleEditor(module = null) {
+    libraryState.moduleDraft = module ? { ...module } : {
+        id: "", name: "", category: "human_portrait", variables: {},
+        visual_spec: "", positive_rules: [], negative_rules: [], reference_images: [],
+    };
+    const draft = libraryState.moduleDraft;
+    $("#module-title").textContent = module ? text("Sửa module", "Edit module") : text("Module mới", "New module");
+    $("#module-name").value = draft.name || "";
+    const catSelect = $("#module-category");
+    catSelect.replaceChildren(...(libraryState.data?.categories || []).map(cat => {
+        const option = document.createElement("option");
+        option.value = cat.id;
+        option.textContent = cat.name?.[language] || cat.name?.en || cat.id;
+        return option;
+    }));
+    catSelect.value = draft.category || "human_portrait";
+    $("#module-visual").value = draft.visual_spec || "";
+    $("#module-positive").value = (draft.positive_rules || []).join("\n");
+    $("#module-negative").value = (draft.negative_rules || []).join("\n");
+    $("#module-variables").value = Object.entries(draft.variables || {}).map(([key, value]) => `${key} = ${value}`).join("\n");
+    $("#module-delete").hidden = !module;
+    $("#module-duplicate").hidden = !module;
+    const dialog = $("#module-dialog");
+    if (!dialog.open) dialog.showModal();
+}
+
+function readModuleEditor() {
+    const draft = libraryState.moduleDraft || {};
+    const variables = {};
+    for (const line of $("#module-variables").value.split(/\n+/)) {
+        const match = line.split("=");
+        if (match.length >= 2 && match[0].trim()) variables[match[0].trim()] = match.slice(1).join("=").trim();
+    }
+    return {
+        ...draft,
+        name: $("#module-name").value.trim(),
+        category: $("#module-category").value,
+        visual_spec: $("#module-visual").value.trim(),
+        positive_rules: $("#module-positive").value.split(/\n+/).map(s => s.trim()).filter(Boolean),
+        negative_rules: $("#module-negative").value.split(/\n+/).map(s => s.trim()).filter(Boolean),
+        variables,
+    };
+}
+
+async function saveModuleEditor() {
+    const module = readModuleEditor();
+    if (!module.name) { toast(text("Đặt tên module trước.", "Name the module first.")); return; }
+    try {
+        const result = await postMobile("library/module", { action: "save", module });
+        if (result.module) libraryState.moduleDraft = { ...result.module };
+        await loadLibrary(true);
+        renderLibrary();
+        $("#module-dialog").close();
+        toast(text("Đã lưu module.", "Module saved."));
+    } catch (error) {
+        toast(text(`Lưu module lỗi: ${error.message}`, `Could not save module: ${error.message}`));
+    }
+}
+
+async function deleteModuleEditor() {
+    const draft = libraryState.moduleDraft;
+    if (!draft?.id) return;
+    try {
+        await postMobile("library/module", { action: "delete", id: draft.id });
+        await loadLibrary(true);
+        renderLibrary();
+        $("#module-dialog").close();
+        toast(text("Đã xóa module.", "Module deleted."));
+    } catch (error) {
+        toast(text(`Xóa module lỗi: ${error.message}`, `Could not delete module: ${error.message}`));
+    }
+}
+
+async function duplicateModuleEditor() {
+    const draft = libraryState.moduleDraft;
+    if (!draft?.id) return;
+    try {
+        await postMobile("library/module", { action: "duplicate", id: draft.id });
+        await loadLibrary(true);
+        renderLibrary();
+        $("#module-dialog").close();
+        toast(text("Đã nhân bản module.", "Module duplicated."));
+    } catch (error) {
+        toast(text(`Nhân bản lỗi: ${error.message}`, `Could not duplicate: ${error.message}`));
+    }
+}
+
+function openGroupEditor(group = null) {
+    libraryState.groupDraft = group ? { ...group } : { id: "", name: "", module_ids: [] };
+    const draft = libraryState.groupDraft;
+    $("#group-name").value = draft.name || "";
+    $("#group-delete").hidden = !group;
+    const list = $("#group-module-list");
+    list.replaceChildren(...(libraryState.data?.modules || []).map(module => {
+        const label = document.createElement("label");
+        label.className = "switch-row";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.value = module.id;
+        input.checked = (draft.module_ids || []).includes(module.id);
+        const span = document.createElement("span");
+        span.textContent = module.name;
+        label.append(input, span);
+        return label;
+    }));
+    const dialog = $("#group-dialog");
+    if (!dialog.open) dialog.showModal();
+}
+
+async function saveGroupEditor() {
+    const draft = libraryState.groupDraft || {};
+    const moduleIds = [...document.querySelectorAll("#group-module-list input:checked")].map(input => input.value);
+    try {
+        await postMobile("library/group", {
+            action: "save",
+            group: { id: draft.id, name: $("#group-name").value.trim() || "Group", module_ids: moduleIds },
+        });
+        await loadLibrary(true);
+        renderLibrary();
+        $("#group-dialog").close();
+        toast(text("Đã lưu nhóm.", "Group saved."));
+    } catch (error) {
+        toast(text(`Lưu nhóm lỗi: ${error.message}`, `Could not save group: ${error.message}`));
+    }
+}
+
+async function deleteGroupEditor() {
+    const draft = libraryState.groupDraft;
+    if (!draft?.id) return;
+    try {
+        await postMobile("library/group", { action: "delete", id: draft.id });
+        await loadLibrary(true);
+        renderLibrary();
+        $("#group-dialog").close();
+        toast(text("Đã xóa nhóm.", "Group deleted."));
+    } catch (error) {
+        toast(text(`Xóa nhóm lỗi: ${error.message}`, `Could not delete group: ${error.message}`));
+    }
+}
+
+async function libraryAutoselect() {
+    const tab = selected();
+    if (!tab?.images.length) { toast(text("Cần một ảnh gốc trước.", "Add a source image first.")); return; }
+    const prompt = tab.prompt.trim() || backgroundPrompt(tab);
+    if (!prompt) { toast(text("Nhập yêu cầu chỉnh sửa trước.", "Enter an edit request first.")); return; }
+    const image = tab.images[0];
+    if (!image.uploaded) {
+        try { await uploadImages([image]); } catch (error) { toast(text(`Tải ảnh lỗi: ${error.message}`, `Upload failed: ${error.message}`)); return; }
+    }
+    $("#library-status").textContent = text("VLM đang chọn module phù hợp…", "VLM is choosing modules…");
+    try {
+        const data = await postMobile("library/autoselect", { image: image.uploaded, prompt, options: jobOptions(tab) });
+        if (data.available && Array.isArray(data.module_ids)) {
+            tab.modules = data.module_ids;
+            save();
+            renderLibrary();
+            syncActiveModules(tab);
+            toast(text(`AI chọn ${data.module_ids.length} module.`, `AI picked ${data.module_ids.length} modules.`));
+        } else {
+            toast(text("AI không chọn được module phù hợp.", "AI did not pick a fitting module."));
+        }
+    } catch (error) {
+        toast(text(`AI chọn module lỗi: ${error.message}`, `AI module pick failed: ${error.message}`));
+    }
+}
+
+/* Web harvester dialog */
+function openHarvest() {
+    if (!libraryState.data?.web_enabled) {
+        toast(text("Học từ Internet đang tắt trên server (LCIM_WEB_SEARCH=0).", "Web learning is off on the server (LCIM_WEB_SEARCH=0)."));
+        return;
+    }
+    const dialog = $("#harvest-dialog");
+    if (!dialog.open) dialog.showModal();
+    $("#harvest-flow").hidden = $("#harvest-enable").checked === false;
+}
+
+function renderHarvestGrid() {
+    const grid = $("#harvest-grid");
+    grid.replaceChildren(...libraryState.harvest.map((image, index) => {
+        const label = document.createElement("label");
+        label.className = "harvest-cell";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.dataset.ref = image.ref;
+        input.checked = true;
+        const img = document.createElement("img");
+        img.src = `/mobile/library/ref?name=${encodeURIComponent(image.ref)}${effectiveToken() ? `&token=${encodeURIComponent(effectiveToken())}` : ""}`;
+        img.alt = text(`Ảnh mẫu ${index + 1}`, `Sample ${index + 1}`);
+        img.loading = "lazy";
+        label.append(input, img);
+        return label;
+    }));
+    const distill = $("#harvest-distill");
+    if (distill) distill.disabled = libraryState.harvest.length === 0;
+}
+
+async function searchHarvest() {
+    const query = $("#harvest-query").value.trim();
+    if (!query) return;
+    $("#harvest-status").textContent = text("Đang tìm và tải ảnh…", "Searching and downloading images…");
+    try {
+        const data = await postMobile("library/web-search", { query, count: 8 });
+        if (!data.available) {
+            $("#harvest-status").textContent = data.error || text("Tìm ảnh thất bại.", "Image search failed.");
+            return;
+        }
+        libraryState.harvest = data.images || [];
+        renderHarvestGrid();
+        $("#harvest-status").textContent = text(`Tìm thấy ${libraryState.harvest.length} ảnh. Tick ảnh ưng ý rồi chưng cất.`,
+            `Found ${libraryState.harvest.length} images. Tick the ones you like, then distill.`);
+    } catch (error) {
+        $("#harvest-status").textContent = text(`Lỗi tìm ảnh: ${error.message}`, `Search failed: ${error.message}`);
+    }
+}
+
+function harvestSelected() {
+    return [...document.querySelectorAll("#harvest-grid input:checked")].map(input => input.dataset.ref).filter(Boolean);
+}
+
+function vlmPickHarvest() {
+    // Mark every downloaded sample as selected; the distiller reads them all.
+    document.querySelectorAll("#harvest-grid input").forEach(input => { input.checked = true; });
+    $("#harvest-status").textContent = text("Đã chọn tất cả ảnh mẫu hợp lệ; bấm Chưng cất để VLM tổng hợp.",
+        "Kept all valid samples; tap Distill to let the VLM combine them.");
+}
+
+async function distillHarvest() {
+    const refs = harvestSelected();
+    if (!refs.length) { toast(text("Tick ít nhất một ảnh mẫu.", "Tick at least one sample.")); return; }
+    $("#harvest-status").textContent = text("VLM đang phân tích và biên dịch module…", "VLM is analyzing and compiling a module…");
+    try {
+        const data = await postMobile("library/distill", { images: refs, hint: $("#harvest-query").value.trim() });
+        if (!data.available || !data.module) {
+            $("#harvest-status").textContent = data.error || text("Chưng cất thất bại.", "Distill failed.");
+            return;
+        }
+        libraryState.moduleDraft = data.module;
+        $("#harvest-dialog").close();
+        openModuleEditor(data.module);
+        toast(text("Đã tạo module nháp; đặt tên và lưu.", "Draft module ready; name it and save."));
+    } catch (error) {
+        $("#harvest-status").textContent = text(`Lỗi chưng cất: ${error.message}`, `Distill failed: ${error.message}`);
+    }
+}
+
+function bindV107() {
+    $("#clear-sources")?.addEventListener("click", clearAllSources);
+    // Locks
+    $("#line-guide")?.addEventListener("change", event => { const tab = selected(); if (!tab || tab.busy) return; tab.lineGuide = event.target.checked; save(); scheduleForecast(); });
+    $("#light-lock")?.addEventListener("change", event => { const tab = selected(); if (!tab || tab.busy) return; tab.lightLock = event.target.checked; save(); scheduleForecast(); });
+    $("#skin-lock")?.addEventListener("change", event => { const tab = selected(); if (!tab || tab.busy) return; tab.skinLock = event.target.checked; save(); scheduleForecast(); });
+    $("#garment-lock")?.addEventListener("change", event => { const tab = selected(); if (!tab || tab.busy) return; tab.garmentLock = event.target.checked; save(); scheduleForecast(); });
+    // Library
+    $("#library-open")?.addEventListener("click", openLibrary);
+    $("#library-close")?.addEventListener("click", closeLibrary);
+    $("#library-done")?.addEventListener("click", closeLibrary);
+    $("#library-dialog")?.addEventListener("click", event => { if (event.target === $("#library-dialog")) closeLibrary(); });
+    $("#library-autoselect")?.addEventListener("click", libraryAutoselect);
+    $("#library-new-module")?.addEventListener("click", () => openModuleEditor(null));
+    $("#library-new-group")?.addEventListener("click", () => openGroupEditor(null));
+    $("#library-harvest")?.addEventListener("click", openHarvest);
+    $("#module-close")?.addEventListener("click", () => $("#module-dialog").close());
+    $("#module-save")?.addEventListener("click", saveModuleEditor);
+    $("#module-delete")?.addEventListener("click", deleteModuleEditor);
+    $("#module-duplicate")?.addEventListener("click", duplicateModuleEditor);
+    $("#group-close")?.addEventListener("click", () => $("#group-dialog").close());
+    $("#group-save")?.addEventListener("click", saveGroupEditor);
+    $("#group-delete")?.addEventListener("click", deleteGroupEditor);
+    $("#harvest-close")?.addEventListener("click", () => $("#harvest-dialog").close());
+    $("#harvest-enable")?.addEventListener("change", event => { $("#harvest-flow").hidden = !event.target.checked; });
+    $("#harvest-search")?.addEventListener("click", searchHarvest);
+    $("#harvest-vlm-pick")?.addEventListener("click", vlmPickHarvest);
+    $("#harvest-distill")?.addEventListener("click", distillHarvest);
+}
+
 async function boot() {
     const unlocked = await ensureAuth();
     bindSettings();
@@ -7622,12 +8627,14 @@ async function boot() {
     bindMask();
     bindUpgrade();
     bindV103();
+    bindV107();
     restore();
     applyPreferences();
     loadAppBackground();
     if (unlocked) {
         loadServerConfig();
         loadSecurityState();
+        loadLibrary().then(() => syncActiveModules()).catch(() => {});
         refreshServerStatus();
         registerServiceWorker();
         connectProgress();

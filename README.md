@@ -2,14 +2,14 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Privacy: local by default](https://img.shields.io/badge/privacy-local%20by%20default-2fb7a6.svg)](#security-and-privacy)
-[![Version](https://img.shields.io/badge/version-1.0.6-087b70.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.7-087b70.svg)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-beta-f5a623.svg)](#beta-testers-wanted)
 
-> **Beta · v1.0.6.** Echapic Art now ships an **Album Engine**: one tab holds an album of images, runs a sliding window (4/8/16) or a wave, and gives you a one-tap **Skip this image** and a two-tap **Hard stop** for the whole batch. The Album Engine adds a two-lane pacer, IndexedDB album files and a server-side ZIP for big albums. The editor still opens directly until you turn on a lock. **Testers wanted:** run it on your own machine, then send feedback through [GitHub Issues](https://github.com/nguyenminhhieu19nht/Echapic-Art/issues). See [Beta testers wanted](#beta-testers-wanted) below.
+> **Beta · v1.0.7.** Echapic Art now ships a **stable album queue** (serialized, retrying uploads and independent Blob copies), a **prompt & knowledge module library** with six built-in categories and groups, an **opt-in web reference distiller**, clearer **dark-lighting / skin-tone / garment locks**, a structural **line blueprint** lock, boundary-ring mask colour harmony, and UI/UX fixes (hide-all when progress is hidden, no hard-stop icon, VLM reasoning reload, no-ZIP photo download, result zoom/pan). The editor still opens directly until you turn on a lock. **Testers wanted:** run it on your own machine, then send feedback through [GitHub Issues](https://github.com/nguyenminhhieu19nht/Echapic-Art/issues).
 
 **Local, private Image-to-Image photo editing for Windows.** Echapic Art runs ComfyUI + Qwen Image 2.1 on your own GPU, with a mobile-first web/PWA interface. **E**dit · **Cha**nge · **Pic**ture · **Art**.
 
-**Latest release: v1.0.6 (2026-12-09)** · [Changelog](CHANGELOG.md) · [Detailed product guide](docs/PRODUCT.md)
+**Latest release: v1.0.7 (2026-12-09)** · [Changelog](CHANGELOG.md) · [Detailed product guide](docs/PRODUCT.md)
 
 [English](#english) · [Tiếng Việt](#tiếng-việt) · [中文](#中文) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [UI tour](docs/UI.md) · [Security](SECURITY.md) · [Landing page](https://nguyenminhhieu19nht.github.io/Echapic-Art/)
 
