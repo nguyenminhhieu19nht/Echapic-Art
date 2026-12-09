@@ -58,9 +58,18 @@ Nếu phát hiện lỗ hổng trong Echapic Art, dùng **Security → Advisorie
 
 Cho biết bản phát hành hoặc commit, thành phần bị ảnh hưởng, hành vi dự kiến, hành vi quan sát được và tác động. Nếu cần ví dụ, dùng dữ liệu giả lập trên bản cài đặt do bạn quản lý. Không gửi ảnh, yêu cầu chỉnh sửa, nhật ký đầy đủ, thông tin tài khoản, khóa API, tên thiết bị riêng hoặc địa chỉ tailnet. Nếu vấn đề thuộc về thành phần phụ thuộc, hãy báo qua kênh bảo mật của dự án đó.
 
-Nếu có thể, hãy kiểm tra trên bản Echapic Art mới nhất đã phát hành (hiện là `v1.0.5`). Chính sách này không cam kết cập nhật bảo mật cho bản cũ hoặc thời hạn phản hồi cố định.
+Nếu có thể, hãy kiểm tra trên bản Echapic Art mới nhất đã phát hành (hiện là `v1.0.7`). Chính sách này không cam kết cập nhật bảo mật cho bản cũ hoặc thời hạn phản hồi cố định.
 
-## Kiểm soát truy cập trong v1.0.5
+## Tác vụ thu thập tham chiếu từ Internet (v1.0.7)
+
+Tác vụ **Học từ Internet** **mặc định TẮT** (`LCIM_WEB_SEARCH=0`) và nằm hoàn toàn ngoài luồng chỉnh sửa ảnh.
+
+- Chỉ khả dụng sau khi người dùng bật trên server và xác nhận trong dialog riêng.
+- `POST /mobile/library/web-search` chỉ nói chuyện với host trong allow-list (DuckDuckGo, Wikimedia Commons); mỗi URL ảnh trả về được kiểm tra với danh sách chặn IP nội bộ/loopback/link-local/reserved trước khi tải, rồi xác thực MIME và giới hạn dung lượng. Điều này chặn SSRF vào dịch vụ nội bộ.
+- Kho thư viện (`data/knowledge-library.json`) và ảnh tham chiếu (`data/library-refs/`) chỉ nằm cục bộ và không bao giờ được tải lên.
+- Các route thư viện khác (liệt kê, lưu/xóa module/nhóm, và `autoselect`/`distill` của VLM) được phân loại read/heavy để giới hạn tần suất và yêu cầu cùng lớp xác thực như phần còn lại của `/mobile/*`.
+
+## Kiểm soát truy cập trong v1.0.7
 
 Echapic Art thêm một lớp xác thực và gia cố ở tầng ứng dụng phía trước trình chỉnh sửa (`/mobile/*`, `/editor`) và các route ComfyUI mà trình chỉnh sửa dùng. **Lớp này không thay thế bảo mật mạng**: vẫn giữ server trên loopback và dùng ACL + phê duyệt thiết bị của Tailscale như mô tả bên dưới.
 
@@ -90,7 +99,7 @@ Echapic Art thêm một lớp xác thực và gia cố ở tầng ứng dụng p
 ## Giữ trình chỉnh sửa ở chế độ riêng tư
 
 - Giữ ComfyUI trên `127.0.0.1`. Không mở cổng router, không dùng proxy công khai hoặc Tailscale Funnel cho ứng dụng.
-- Nếu cần truy cập từ điện thoại, dùng Tailscale **Serve** và giới hạn người dùng, thiết bị đáng tin cậy bằng quy tắc truy cập tailnet. Lớp khóa v1.0.5 là cổng thứ hai; tailnet là cổng thứ nhất.
+- Nếu cần truy cập từ điện thoại, dùng Tailscale **Serve** và giới hạn người dùng, thiết bị đáng tin cậy bằng quy tắc truy cập tailnet. Lớp khóa v1.0.7 là cổng thứ hai; tailnet là cổng thứ nhất.
 - **ComfyUI lõi không có đăng nhập.** Lớp bảo vệ của Echapic Art thêm token hoặc password trước trình chỉnh sửa và các route ComfyUI của nó, nhưng giao diện node ComfyUI gốc và route ngoài phạm vi vẫn chưa xác thực. Ai vào được một route ngoài phạm vi có thể gửi workflow và chạy Python qua custom node, tương đương **thực thi mã từ xa (RCE)** trên máy chủ. Giữ cổng khỏi Internet, dùng tailnet/ACL tin cậy, user Windows riêng hoặc VM cho truy cập không tin cậy, và chạy `Remote-Access-Off.bat` (hoặc `tailscale serve --https=443 off`) khi xong.
 - Nếu muốn ảnh và yêu cầu chỉnh sửa không được gửi đến máy chủ khác, hãy giữ điểm cuối của mô hình ngôn ngữ thị giác (VLM) trên PC. Khi bật chức năng VLM, điểm cuối từ xa có thể nhận các dữ liệu này.
 - Xem [hướng dẫn cài đặt và xử lý lỗi](docs/SETUP.md) và [README](README.md) để biết thêm chi tiết.
@@ -101,9 +110,18 @@ Echapic Art thêm một lớp xác thực và gia cố ở tầng ứng dụng p
 
 请说明版本或 commit、受影响组件、预期与实际行为以及潜在影响。如需示例，请在你自己的实例上使用合成数据。不要发送照片、提示词、完整日志、账号信息、API 密钥、私有设备名或 tailnet 地址。属于上游依赖的问题，请走该项目的安全渠道。
 
-请尽量针对最新发布的 Echapic Art（当前为 `v1.0.5`）报告。本政策不承诺为旧版本提供安全更新，也不承诺固定响应时间。
+请尽量针对最新发布的 Echapic Art（当前为 `v1.0.7`）报告。本政策不承诺为旧版本提供安全更新，也不承诺固定响应时间。
 
-## v1.0.5 的访问控制
+## 网络参考采集器 (v1.0.7)
+
+**从互联网学习** 任务 **默认关闭**（`LCIM_WEB_SEARCH=0`），完全独立于图像编辑流程。
+
+- 仅在用户在服务器上启用并在其专用对话框中确认后才可用。
+- `POST /mobile/library/web-search` 只访问白名单主机（DuckDuckGo、Wikimedia Commons）；每个返回的图片 URL 在下载前都会对照私有/回环/链路本地/保留 IP 阻断列表检查，然后校验 MIME 类型与大小上限。这可阻止对内网服务的 SSRF。
+- 资源库存储（`data/knowledge-library.json`）与参考图（`data/library-refs/`）仅保存在本机，绝不上传。
+- 其他资源库路由（列表、模块/组保存删除，以及 VLM 的 `autoselect`/`distill`）被归类为 read/heavy 以便限流，并要求与 `/mobile/*` 其余部分相同的认证层。
+
+## v1.0.7 的访问控制
 
 Echapic Art 在编辑器（`/mobile/*`、`/editor`）及其使用的 ComfyUI 路由前增加了一层应用级认证与加固。**它不能替代网络安全**：请继续让服务器只监听本机回环地址，并按下方说明使用 Tailscale ACL 与设备审批。
 
@@ -133,7 +151,7 @@ Echapic Art 在编辑器（`/mobile/*`、`/editor`）及其使用的 ComfyUI 路
 ## 保持编辑器私有
 
 - 让 ComfyUI 只监听 `127.0.0.1`。不要通过路由器端口转发、公共代理或 Tailscale Funnel 暴露运行时。
-- 如需手机访问，使用 Tailscale **Serve**，并用 tailnet 访问规则限制为可信用户与设备。v1.0.5 的锁层是第二道门，tailnet 是第一道。
+- 如需手机访问，使用 Tailscale **Serve**，并用 tailnet 访问规则限制为可信用户与设备。v1.0.7 的锁层是第二道门，tailnet 是第一道。
 - **ComfyUI 核心没有登录。** Echapic Art 的防护在编辑器及其 ComfyUI 路由前加了令牌或密码锁，但原生 ComfyUI 节点界面和未覆盖的路由仍未认证。能访问未覆盖路由的人可以提交工作流并通过自定义节点执行 Python，等同于主机上的**远程代码执行（RCE）**。请让端口远离互联网，使用可信 tailnet/ACL，必要时使用独立 Windows 用户或虚拟机，并在用完后运行 `Remote-Access-Off.bat`（或 `tailscale serve --https=443 off`）。
 - 若希望图片与提示词留在本机，请把可选的视觉语言模型（VLM）端点放在 PC 上。启用 VLM 时，远程端点可能收到这些数据。
 - 详情见[安装与故障排查](docs/SETUP.md)和 [README](README.md)。

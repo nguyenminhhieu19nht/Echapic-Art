@@ -43,6 +43,18 @@ Echapic Art is built around **editing an image you already have**. The main work
 | **Automatic** | A | The VLM chooses denoise, resolution, speed, locks and preset, then explains why. |
 | **Text-to-Image** | T | Starts from a blank canvas, shows the aspect ratio and prompt inline, draws a first draft, then switches to Manual. |
 
+### What is new in v1.0.7
+
+- **Stable album queue** — uploads are serialized (one image at a time, unique UUID names) and retried up to three times with 1.5 s → 3 s → 5 s backoff on network errors or HTTP 429/502/503. Each picked file is copied into an independent Blob before it is stored in IndexedDB `album-files`, so Android Chrome / Cốc Cốc revoking the original File handle cannot break a queued run.
+- **Classic vs Album run mode** — `batchMode` adds **Classic** (sequential, window = 1) and **Album** (a window). The album window default drops to **2** for 6 GB VRAM, still selectable at 1 / 2 / 4 / 8 / 16. An in-panel explainer updates live for Classic / Sliding / Wave and notes that Sliding and Wave only apply when Window > 1.
+- **Clear all source images** — a **Clear all** button beside the Source images title clears `tab.images`, `tab.states`, `tab.temps`, the tab's `album-files` and the file picker.
+- **Dark lighting, skin-tone and garment locks** — luminance and a crude skin-tone CIELAB are measured before the VLM plans. A dark/low-key scene is locked from brightening, the original skin tone is preserved, and stockings plus unmentioned garments stay intact.
+- **Line blueprint / structural edge lock** — *Draw line / structural edges* asks the VLM for an anatomical and contour description, and a real **Canny** edge map is fed to the Qwen encoder as a reference image, without touching the broken `QwenImageDiffsynthControlnet`.
+- **Mask seam fix** — feather blur scales 12–20 px (up to 40 px via the **Mask feather** slider), the VLM reads the mask boundary, and `refineResult` runs **Boundary-Ring CIELAB Harmonization** against a ~20 px ring outside the mask.
+- **Prompt & knowledge module library** — open **Library** in the Edit request header: six built-in categories, custom variables, named **groups**, module create/edit/duplicate/delete, and **AI picks modules**.
+- **Opt-in web reference harvester** — off by default (`LCIM_WEB_SEARCH=0`) and separate from editing. In its own dialog: search 4–12 samples (DuckDuckGo / Wikimedia, SSRF-blocked), tick the ones you like or let the VLM choose, then **Distill** into a finished module.
+- **UI/UX fixes** — hidden progress now hides Run/Stop/Skip/Hard-stop (only *Show progress* remains); Hard stop has no icon; the VLM reasoning sheet reloads from `/mobile/vlm-trace` and offers **Analyze VLM now**; **Download all to Photos (no ZIP)** saves each image with the auth header; the result frame zooms/pans and the **Split** toggle is a compact button on the Before/After bar.
+
 ### What is new in v1.0.6
 
 - **Album Engine** — in Separate-edits mode one tab holds an album of any number of images. Original Files live in IndexedDB (`album-files`) so a reload keeps them, and `save()` strips every bitmap so a 400-image album cannot fill sessionStorage.
@@ -90,7 +102,7 @@ Full denoise (1.0) mask inpaint on 768 px took 163.6 s. The first run of a model
 
 ### Beta testers wanted
 
-Echapic Art v1.0.6 is looking for outside testers. If you have a Windows PC with an NVIDIA GPU (6 GB or more), try one real edit and tell us what broke:
+Echapic Art v1.0.7 is looking for outside testers. If you have a Windows PC with an NVIDIA GPU (6 GB or more), try one real edit and tell us what broke:
 
 - Install with the steps below, open `/mobile`, and run one image-to-image edit.
 - Note your GPU, VRAM, resolution, speed profile, and what you expected versus what you saw.
@@ -167,6 +179,18 @@ Echapic Art xoay quanh việc **chỉnh sửa một ảnh bạn đã có**. Lu�
 | **Tự động** | A | VLM chọn denoise, độ phân giải, tốc độ, khóa và preset, kèm lý do. |
 | **Tạo ảnh từ văn bản** | T | Bắt đầu từ canvas trống, hiện tỷ lệ khung và prompt ngay trong form, vẽ bản nháp rồi chuyển sang Thủ công. |
 
+### Mới trong v1.0.7
+
+- **Hàng đợi album ổn định** — upload tuần tự (mỗi lần một ảnh, tên UUID duy nhất), tự thử lại tối đa 3 lần (1,5 → 3 → 5 s) khi lỗi mạng hoặc HTTP 429/502/503. Mỗi tệp được sao sang Blob độc lập trước khi lưu IndexedDB `album-files`, nên Android Chrome / Cốc Cốc thu hồi quyền đọc File gốc cũng không làm hỏng lượt chờ.
+- **Chế độ chạy Tuần tự vs Album** — `batchMode` thêm **Tuần tự** (cửa sổ = 1) và **Album** (cửa sổ). Cửa sổ Album mặc định hạ về **2** cho 6 GB VRAM, vẫn chọn 1 / 2 / 4 / 8 / 16. Hộp giải thích trong bảng cập nhật động cho Tuần tự / Cuốn chiếu / Từng đợt và nói rõ Cuốn chiếu/Từng đợt chỉ áp dụng khi Cửa sổ > 1.
+- **Xóa tất cả ảnh nguồn** — nút **Xóa tất cả** cạnh tiêu đề Ảnh gốc xóa `tab.images`, `tab.states`, `tab.temps`, `album-files` của tab và input file.
+- **Khóa ánh sáng tối, màu da & trang phục** — đo độ sáng và tông da CIELAB trước khi VLM lập kế hoạch; cảnh tối/low-key bị khóa không cho làm sáng, giữ đúng tông da gốc, giữ vớ/tất và mọi trang phục không được yêu cầu sửa.
+- **Vẽ line / khóa nét cấu trúc** — *Vẽ Line / Khóa nét cấu trúc* cho VLM mô tả giải phẫu và đường nét, đồng thời ảnh biên **Canny** được đưa vào encoder Qwen làm ảnh tham chiếu, không đụng `QwenImageDiffsynthControlnet` đang lỗi.
+- **Sửa khớp mask** — viền mềm co giãn 12–20 px (tới 40 px qua thanh **Độ mềm viền mask**), VLM đọc vùng biên, và `refineResult` chạy **Boundary-Ring CIELAB** với vành đai ~20 px ngoài mask.
+- **Kho thư viện module prompt & tri thức** — mở **Kho thư viện** ở tiêu đề Yêu cầu: 6 danh mục dựng sẵn, biến tùy chỉnh, **nhóm** đặt tên, tạo/sửa/nhân bản/xóa module, và **AI tự chọn module**.
+- **Học từ Internet (tùy chọn)** — mặc định TẮT (`LCIM_WEB_SEARCH=0`) và tách khỏi luồng chỉnh ảnh. Dialog riêng: tìm 4–12 ảnh mẫu (DuckDuckGo / Wikimedia, chặn SSRF), tick ảnh ưng ý hoặc để VLM chọn, rồi **Chưng cất** thành module hoàn chỉnh.
+- **Sửa lỗi UI/UX** — ẩn tiến độ nay ẩn cả Chạy / Dừng / Bỏ qua / Dừng tất cả (chỉ còn *Hiện tiến độ*); nút Dừng tất cả không icon; khung suy luận VLM tự tải lại từ `/mobile/vlm-trace` và có **Phân tích VLM ngay**; **Tải tất cả về Ảnh (Không nén ZIP)** lưu từng ảnh kèm auth header; khung kết quả zoom/pan và nút **Chia đôi** thu gọn trên thanh Trước/Sau.
+
 ### Mới trong v1.0.6
 
 - **Album Engine**: ở chế độ Xử lý theo lượt, một tab giữ album bao nhiêu ảnh cũng được. `File` gốc nằm trong IndexedDB (`album-files`) để reload không mất; `save()` bỏ mọi bitmap nên album 400 ảnh không làm phình sessionStorage.
@@ -214,7 +238,7 @@ Mask inpaint 768 px với denoise đầy đủ (1.0) mất 163,6 s. Lần chạy
 
 ### Tìm người thử nghiệm Beta
 
-Echapic Art v1.0.6 cần tester bên ngoài. Nếu bạn có PC Windows với GPU NVIDIA (từ 6 GB), hãy thử một lượt chỉnh ảnh thật và cho biết chỗ nào hỏng:
+Echapic Art v1.0.7 cần tester bên ngoài. Nếu bạn có PC Windows với GPU NVIDIA (từ 6 GB), hãy thử một lượt chỉnh ảnh thật và cho biết chỗ nào hỏng:
 
 - Cài theo các bước dưới, mở `/mobile`, chạy một lượt image-to-image.
 - Ghi GPU, VRAM, độ phân giải, mức tốc độ, và điều bạn mong đợi so với thực tế.
@@ -281,6 +305,18 @@ Echapic Art 围绕**编辑你已有的图片**构建。主流程是图像到图�
 | **自动** | A | VLM 选择 denoise、分辨率、速度、锁定与预设，并说明理由。 |
 | **文字生成** | T | 从空白画布开始，在表单内显示比例与提示词，生成初稿后切到手动模式。 |
 
+### v1.0.7 新增
+
+- **稳定的相册队列** — 上传串行（一次一张、唯一 UUID 文件名），遇到网络错误或 HTTP 429/502/503 时按 1.5 → 3 → 5 s 重试最多三次。每个文件先复制为独立 Blob 再写入 IndexedDB `album-files`，Android Chrome / Cốc Cốc 收回原 File 句柄也不会破坏排队任务。
+- **顺序 vs 相册 运行模式** — `batchMode` 新增 **顺序**（窗口 = 1）与 **相册**（窗口）。相册窗口默认降到 **2**（6 GB 显存），仍可选 1 / 2 / 4 / 8 / 16。面板内说明随 顺序/滑动/分波 实时更新，并注明滑动与分波仅在窗口 > 1 时生效。
+- **清除全部原图** — 原图标题旁的 **全部清除** 按钮清空 `tab.images`、`tab.states`、`tab.temps`、该标签的 `album-files` 与文件选择框。
+- **暗光、肤色与服装锁定** — 规划前测量亮度与粗略肤色 CIELAB；暗调/low-key 场景禁止提亮，保留原始肤色，并保留丝袜及所有未被要求修改的服装。
+- **描线 / 结构边缘锁定** — *描线 / 结构边缘锁定* 让 VLM 描述解剖与轮廓，并把真实 **Canny** 边缘图作为参考图送入 Qwen 编码器，不触碰损坏的 `QwenImageDiffsynthControlnet`。
+- **遮罩接缝修复** — 羽化随图在 12–20 px（滑块可至 40 px），VLM 读取遮罩边界，`refineResult` 对遮罩外约 20 px 环做 **边界环 CIELAB 协调**。
+- **提示词与知识模块库** — 在请求标题打开 **资源库**：6 个内置类别、自定义变量、命名 **组**、模块增删改复制，以及 **AI 选模块**。
+- **可选的网络参考采集** — 默认关闭（`LCIM_WEB_SEARCH=0`）且与修图分离。独立对话框：搜索 4–12 张样图（DuckDuckGo / Wikimedia，封锁 SSRF），勾选喜欢的或让 VLM 选择，再 **提炼** 为完整模块。
+- **UI/UX 修复** — 隐藏进度时同时隐藏 运行/停止/跳过/全部停止（仅留 *显示进度*）；全部停止无图标；VLM 推理面板自动从 `/mobile/vlm-trace` 重载并提供 **立即分析 VLM**；**全部下载到相册（不打包 ZIP）** 带鉴权逐张保存；结果框支持缩放/平移，**分割** 收为 前/后 栏上的小按钮。
+
 ### v1.0.6 新增
 
 - **相册引擎（Album Engine）**：在逐张处理模式下，一个标签页可容纳任意数量的图片。原始 `File` 保存在 IndexedDB（`album-files`），刷新不丢失；`save()` 去除所有位图，400 张相册也不会撑爆 sessionStorage。
@@ -328,7 +364,7 @@ Echapic Art 围绕**编辑你已有的图片**构建。主流程是图像到图�
 
 ### 招募 Beta 测试者
 
-Echapic Art v1.0.6 正在寻找外部测试者。如果你有一台带 NVIDIA GPU（6 GB 及以上）的 Windows PC，请实际修一张图并告诉我们哪里出问题：
+Echapic Art v1.0.7 正在寻找外部测试者。如果你有一台带 NVIDIA GPU（6 GB 及以上）的 Windows PC，请实际修一张图并告诉我们哪里出问题：
 
 - 按下方步骤安装，打开 `/mobile`，运行一次图像到图像编辑。
 - 记录 GPU、显存、分辨率、速度档位，以及你的预期与实际结果。
